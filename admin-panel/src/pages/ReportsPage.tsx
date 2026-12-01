@@ -8,6 +8,7 @@ export const ReportsPage: React.FC = () => {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [csvNotification, setCsvNotification] = useState<{ filename: string; url: string } | null>(null);
 
   // Filters
   const [fromDate, setFromDate] = useState('');
@@ -86,6 +87,16 @@ export const ReportsPage: React.FC = () => {
   };
 
   const handleExportCsv = () => {
+  const triggerFileOpen = (url: string, filename: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
+  const handleExportCsv = async () => {
     const url = Api.getExportCsvUrl({
       fromDate,
       toDate,
@@ -94,10 +105,85 @@ export const ReportsPage: React.FC = () => {
       search
     });
     window.open(url, '_blank');
+    const filename = `i-Sign-reports-${new Date().toISOString().slice(0, 10)}.csv`;
+    try {
+      const token = localStorage.getItem('isign_token') || localStorage.getItem('esign_token');
+      const res = await fetch(url, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) throw new Error('Failed to export CSV');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      triggerFileOpen(blobUrl, filename);
+      setCsvNotification({ filename, url: blobUrl });
+
+      if ('Notification' in window) {
+        const notify = () => {
+          const n = new Notification('CSV Downloaded', {
+            body: `${filename} — Click to open`
+          });
+          n.onclick = () => {
+            window.focus();
+            window.open(blobUrl, '_blank');
+          };
+        };
+        if (Notification.permission === 'granted') {
+          notify();
+        } else if (Notification.permission === 'default') {
+          Notification.requestPermission().then((perm) => {
+            if (perm === 'granted') notify();
+          });
+        }
+      }
+    } catch {
+      window.open(url, '_blank');
+    }
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {csvNotification && (
+        <div
+          onClick={() => window.open(csvNotification.url, '_blank')}
+          role="button"
+          tabIndex={0}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '12px 16px',
+            borderRadius: 'var(--radius-sm)',
+            backgroundColor: 'var(--green-bg)',
+            color: 'var(--green)',
+            border: '1px solid var(--green)',
+            cursor: 'pointer',
+            fontSize: '13px',
+            fontWeight: 500
+          }}
+        >
+          <span>
+            Downloaded <b>{csvNotification.filename}</b> — Click here to open
+          </span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setCsvNotification(null);
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              color: 'inherit',
+              cursor: 'pointer',
+              fontSize: '14px',
+              fontWeight: 700
+            }}
+            aria-label="Dismiss notification"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div>
           <h2 style={{ fontSize: '24px' }}>Sign Inspection Reports</h2>

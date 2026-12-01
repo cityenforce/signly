@@ -16,6 +16,7 @@ export const OfficersPage: React.FC = () => {
       setLoading(true);
       const res = await Api.getUsers();
       if (res.success) setUsers(res.data);
+      if (res.success) setUsers(res.data.filter((u) => u.role === 'officer'));
     } catch (e) {
       console.error(e);
     } finally {
