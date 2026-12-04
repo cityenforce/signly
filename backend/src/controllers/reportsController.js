@@ -148,7 +148,12 @@ const getReports = async (req, res, next) => {
       limit = 100
     } = req.query;
 
-    const filter = {};
+    const filter = { isDemo: { $ne: true } };
+
+    // Field Officers only see their own submitted reports
+    if (req.user && req.user.role === ROLES.OFFICER) {
+      filter['officer.userId'] = req.user._id;
+    }
 
     // Date range
     if (fromDate || toDate) {
@@ -255,7 +260,6 @@ const getReports = async (req, res, next) => {
 const getReportByRef = async (req, res, next) => {
   try {
     const { ref } = req.params;
-    const report = await Report.findOne({ ref }).lean();
     let report = await Report.findOne({ ref }).lean();
 
     if (!report) {
@@ -326,7 +330,6 @@ const createReport = async (req, res, next) => {
     const { qrToken: _ignoreToken, qrTokenRevoked: _ignoreRevoked, qrTokenRevokedAt: _ignoreRevAt, ...safePayload } = payload;
 
     const reportData = {
-      ...payload,
       ...safePayload,
       code,
       signCode: code,
@@ -399,7 +402,6 @@ const updateReport = async (req, res, next) => {
       payload.areaCode = await findAreaForReport({ ...existing.toObject(), ...payload });
     }
 
-    payload.updated = new Date();
     const { qrToken: _ignoreToken, qrTokenRevoked: _ignoreRevoked, qrTokenRevokedAt: _ignoreRevAt, ...safePayload } = payload;
     safePayload.updated = new Date();
     if (!existing.qrToken) {
@@ -412,17 +414,12 @@ const updateReport = async (req, res, next) => {
         ref,
         req.user ? req.user._id : null
       );
-      payload.photos = processedPhotos;
-      if (photoKeys.length > 0) payload.photoKeys = photoKeys;
-      if (attachmentIds.length > 0) payload.attachments = attachmentIds;
-      payload.photoCount = processedPhotos.length;
       safePayload.photos = processedPhotos;
       if (photoKeys.length > 0) safePayload.photoKeys = photoKeys;
       if (attachmentIds.length > 0) safePayload.attachments = attachmentIds;
       safePayload.photoCount = processedPhotos.length;
     }
 
-    const updated = await Report.findOneAndUpdate({ ref }, payload, {
     const updated = await Report.findOneAndUpdate({ ref }, safePayload, {
       new: true,
       runValidators: true
@@ -483,7 +480,12 @@ const deleteReport = async (req, res, next) => {
 const exportCsv = async (req, res, next) => {
   try {
     const { fromDate, toDate, suburb, condition, client, officer, areaCode, search } = req.query;
-    const filter = {};
+    const filter = { isDemo: { $ne: true } };
+
+    // Field Officers only see their own submitted reports
+    if (req.user && req.user.role === ROLES.OFFICER) {
+      filter['officer.userId'] = req.user._id;
+    }
 
     if (fromDate || toDate) {
       filter.submitted = {};
