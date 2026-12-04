@@ -90,7 +90,7 @@ export const ApiService = {
 
   async forgotPassword(
     identifier: string
-  ): Promise<{ success: boolean; message: string; devResetCode?: string }> {
+  ): Promise<{ success: boolean; message: string }> {
     const res = await fetchWithTimeout(`${ENV.API_BASE_URL}/auth/forgot-password`, {
       method: 'POST',
       body: JSON.stringify({ identifier }),
@@ -98,6 +98,21 @@ export const ApiService = {
     const json = await res.json();
     if (!res.ok) {
       throw new Error(json.message || 'Could not process password reset request');
+    }
+    return json;
+  },
+
+  async verifyResetCode(
+    identifier: string,
+    token: string
+  ): Promise<{ success: boolean; message: string }> {
+    const res = await fetchWithTimeout(`${ENV.API_BASE_URL}/auth/verify-reset-code`, {
+      method: 'POST',
+      body: JSON.stringify({ identifier, token }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(json.message || 'Invalid or expired reset code');
     }
     return json;
   },

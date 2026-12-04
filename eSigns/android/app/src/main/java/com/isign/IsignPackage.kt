@@ -9,7 +9,6 @@ class IsignPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
     listOf(
       LocationModule(reactContext),
-      PdfModule(reactContext)
       PdfModule(reactContext),
       DownloadModule(reactContext)
     )
@@ -17,4 +16,3 @@ class IsignPackage : ReactPackage {
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
     emptyList()
 }
-

@@ -152,10 +152,8 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
           onPress={onBack}
           accessibilityLabel="Back"
         >
-          <Text style={[styles.icoText, { color: theme.ink }]}>←</Text>
           <ArrowLeftIcon size={20} color={theme.ink} />
         </TouchableOpacity>
-        <Text style={[styles.title, { color: theme.ink }]}>Submitted reports</Text>
         <Text style={[styles.title, { color: theme.ink }]} numberOfLines={1}>
           Submitted reports
         </Text>
@@ -164,7 +162,6 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
           onPress={onStartNewReport}
           accessibilityLabel="New report"
         >
-          <Text style={[styles.icoText, { color: theme.ink }]}>＋</Text>
           <PlusIcon size={20} color={theme.ink} />
         </TouchableOpacity>
         <TouchableOpacity
@@ -318,7 +315,6 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
                 {r.client}
                 {r.gps ? (
                   <Text onPress={() => openGps(r.gps)} style={[styles.gpsLinkText, { color: theme.clayDark }]}>
-                    {' '}· 📍 Map
                     {' '}· Open Map
                   </Text>
                 ) : null}

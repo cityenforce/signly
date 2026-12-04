@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
   Text,
@@ -12,7 +13,6 @@ import {
   Modal,
 } from 'react-native';
 import { Logo } from '../components/Logo';
-import { ThemeIcon, CloseIcon } from '../components/Icons';
 import { ThemeIcon, CloseIcon, EyeIcon, EyeOffIcon } from '../components/Icons';
 import { ThemeColors } from '../constants/theme';
 import { ApiService } from '../services/api';
@@ -26,6 +26,13 @@ interface LoginScreenProps {
   onLoginSuccess: (user: UserSession, mode: LoginMode) => void;
 }
 
+const SAVED_CREDS_KEY = '@isign_saved_creds_v1';
+
+interface SavedCred {
+  identifier: string;
+  password: string;
+}
+
 export const LoginScreen: React.FC<LoginScreenProps> = ({
   theme,
   onToggleTheme,
@@ -34,12 +41,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   const [mode, setMode] = useState<LoginMode>('user');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
+  const [savedCreds, setSavedCreds] = useState<Record<string, SavedCred[]>>({});
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pickingSuggestRef = useRef(false);
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(false);
 
   // Forgot Password modal state
   const [forgotVisible, setForgotVisible] = useState(false);
-  const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
+  const [forgotStep, setForgotStep] = useState<'request' | 'verify' | 'reset'>('request');
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -52,20 +64,45 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   useEffect(() => {
     ApiService.checkHealth().then(setBackendOnline);
+    AsyncStorage.getItem(SAVED_CREDS_KEY)
+      .then((raw) => {
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            setSavedCreds(parsed);
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
 
+  const modeCreds = savedCreds[mode] || [];
+  const filteredCreds = modeCreds.filter((c) => {
+    const q = username.trim().toLowerCase();
+    return !q || c.identifier.toLowerCase().includes(q);
+  });
+
   const handleSignIn = async () => {
-    if (!username.trim() || !password) {
-      Alert.alert('Required', 'Please enter username and password.');
+    const cleanInput = username.trim();
+    if (!cleanInput || !password) {
+      Alert.alert(
+        'Required',
+        mode === 'ac' ? 'Please enter username/email and password.' : 'Please enter email and password.'
+      );
+      return;
+    }
+
+    if (mode !== 'ac' && !cleanInput.includes('@')) {
+      Alert.alert('Email Required', 'Please sign in using your email address.');
       return;
     }
 
     setLoading(true);
-    const result = await ApiService.login(username.trim(), password);
+    const result = await ApiService.login(cleanInput, password);
     setLoading(false);
 
     if (!result.success || !result.user) {
-      Alert.alert('Authentication Failed', result.message || 'Incorrect username or password');
+      Alert.alert('Authentication Failed', result.message || 'Incorrect credentials');
       return;
     }
 
@@ -73,14 +110,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
     if (mode === 'ac' && user.role !== 'admin') {
       await ApiService.logout();
-      Alert.alert('Access Denied', 'Administrator privileges are required for Admin Control.');
+      Alert.alert('Access Denied', 'Administrator account is required for Admin Control.');
       return;
     }
 
-    if (mode === 'leader' && user.role !== 'leader' && user.role !== 'admin') {
+    if (mode === 'leader' && user.role !== 'leader') {
       await ApiService.logout();
-      Alert.alert('Access Denied', 'People Leader privileges are required for People Leaders.');
+      Alert.alert('Access Denied', 'Only People Leader accounts can sign in to People Leaders.');
       return;
+    }
+
+    if (mode === 'user' && user.role !== 'officer') {
+      await ApiService.logout();
+      Alert.alert('Access Denied', 'Only Field Officer (User) accounts can sign in to the User side.');
+      return;
+    }
+
+    try {
+      const next = { ...savedCreds };
+      const list = (next[mode] || []).filter(
+        (c) => c.identifier.toLowerCase() !== cleanInput.toLowerCase()
+      );
+      if (rememberMe) {
+        next[mode] = [{ identifier: cleanInput, password }, ...list].slice(0, 5);
+      } else {
+        next[mode] = list;
+      }
+      setSavedCreds(next);
+      await AsyncStorage.setItem(SAVED_CREDS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
     }
 
     onLoginSuccess(user, mode);
@@ -98,19 +157,34 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
   const handleRequestResetCode = async () => {
     if (!resetIdentifier.trim()) {
-      Alert.alert('Required', 'Please enter your username or email.');
+      Alert.alert('Required', 'Please enter your email.');
       return;
     }
     setResetBusy(true);
     try {
       const res = await ApiService.forgotPassword(resetIdentifier.trim());
       setResetInfo(res.message);
-      if (res.devResetCode) {
-        setResetCode(res.devResetCode);
-      }
-      setForgotStep('reset');
+      setResetCode('');
+      setForgotStep('verify');
     } catch (err: any) {
       Alert.alert('Request Failed', err?.message || 'Could not send reset code.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
+  const handleVerifyResetCode = async () => {
+    if (!resetCode.trim()) {
+      Alert.alert('Required', 'Enter the 6-digit OTP code from your email.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await ApiService.verifyResetCode(resetIdentifier.trim(), resetCode.trim());
+      setResetInfo(res.message);
+      setForgotStep('reset');
+    } catch (err: any) {
+      Alert.alert('Verification Failed', err?.message || 'Invalid or expired OTP code.');
     } finally {
       setResetBusy(false);
     }
@@ -165,7 +239,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           style={[styles.themeBtn, { backgroundColor: theme.card, borderColor: theme.line }]}
           accessibilityLabel="Theme"
         >
-          <Text style={[styles.themeBtnText, { color: theme.ink }]}>◐</Text>
           <ThemeIcon size={20} color={theme.ink} />
         </TouchableOpacity>
 
@@ -241,8 +314,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             </TouchableOpacity>
           </View>
 
-          <Text style={[styles.label, { color: theme.mute }]}>Username</Text>
-          <Text style={[styles.label, { color: theme.mute }]}>Email</Text>
+          <Text style={[styles.label, { color: theme.mute }]}>
+            {mode === 'ac' ? 'Username or Email' : 'Email'}
+          </Text>
           <TextInput
             style={[
               styles.input,
@@ -255,29 +329,70 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="Enter username"
-            placeholder="Enter email"
+            autoComplete={rememberMe ? (mode === 'ac' ? 'username' : 'email') : 'off'}
+            textContentType={mode === 'ac' ? 'username' : 'emailAddress'}
+            importantForAutofill={rememberMe ? 'yes' : 'no'}
+            placeholder={mode === 'ac' ? 'Enter admin username or email' : 'Enter email'}
             placeholderTextColor={theme.mute}
             value={username}
-            onChangeText={setUsername}
+            onFocus={() => {
+              if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+              if (rememberMe) setShowSuggestions(true);
+            }}
+            onBlur={() => {
+              blurTimerRef.current = setTimeout(() => {
+                if (!pickingSuggestRef.current) setShowSuggestions(false);
+              }, 180);
+            }}
+            onChangeText={(txt) => {
+              setUsername(txt);
+              if (rememberMe) setShowSuggestions(true);
+            }}
           />
 
+          {rememberMe && showSuggestions && filteredCreds.length > 0 && (
+            <View
+              style={[
+                styles.suggestMenu,
+                { backgroundColor: theme.card, borderColor: theme.line },
+              ]}
+              onTouchStart={() => {
+                pickingSuggestRef.current = true;
+                if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+              }}
+              onTouchEnd={() => {
+                setTimeout(() => {
+                  pickingSuggestRef.current = false;
+                }, 250);
+              }}
+            >
+              {filteredCreds.map((c, idx) => (
+                <TouchableOpacity
+                  key={c.identifier}
+                  style={[
+                    styles.suggestItem,
+                    idx < filteredCreds.length - 1 && {
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: theme.line,
+                    },
+                  ]}
+                  onPress={() => {
+                    pickingSuggestRef.current = false;
+                    setUsername(c.identifier);
+                    setPassword(c.password);
+                    setShowSuggestions(false);
+                  }}
+                >
+                  <Text style={[styles.suggestText, { color: theme.ink }]} numberOfLines={1}>
+                    {c.identifier}
+                  </Text>
+                  <Text style={[styles.suggestPassHint, { color: theme.mute }]}>••••••</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+
           <Text style={[styles.label, { color: theme.mute }]}>Password</Text>
-          <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: theme.in,
-                color: theme.ink,
-                borderColor: theme.line,
-              },
-            ]}
-            secureTextEntry
-            placeholder="Enter password"
-            placeholderTextColor={theme.mute}
-            value={password}
-            onChangeText={setPassword}
-          />
           <View style={styles.pwWrap}>
             <TextInput
               style={[
@@ -290,6 +405,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 },
               ]}
               secureTextEntry={!showPassword}
+              autoComplete={rememberMe ? 'password' : 'off'}
+              textContentType="password"
+              importantForAutofill={rememberMe ? 'yes' : 'no'}
               placeholder="Enter password"
               placeholderTextColor={theme.mute}
               value={password}
@@ -307,6 +425,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               )}
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            style={styles.rememberRow}
+            onPress={() =>
+              setRememberMe((v) => {
+                const next = !v;
+                if (!next) setShowSuggestions(false);
+                return next;
+              })
+            }
+            activeOpacity={0.75}
+          >
+            <View
+              style={[
+                styles.checkbox,
+                {
+                  borderColor: rememberMe ? theme.clay : theme.line,
+                  backgroundColor: rememberMe ? theme.clay : 'transparent',
+                },
+              ]}
+            >
+              {rememberMe && <Text style={styles.checkboxTick}>✓</Text>}
+            </View>
+            <Text style={[styles.rememberText, { color: theme.ink }]}>
+              Remember me (suggest email &amp; password)
+            </Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={[styles.btn, { backgroundColor: theme.clay }]}
@@ -358,29 +503,33 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <View style={[styles.modalCard, { backgroundColor: theme.card, borderColor: theme.line }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: theme.ink }]}>
-                {forgotStep === 'request' ? 'Reset password' : 'Enter reset code'}
+                {forgotStep === 'request'
+                  ? 'Reset password'
+                  : forgotStep === 'verify'
+                  ? 'Verify OTP code'
+                  : 'Set new password'}
               </Text>
-              <TouchableOpacity onPress={() => setForgotVisible(false)}>
-                <Text style={{ color: theme.mute, fontSize: 18 }}>✕</Text>
+              <TouchableOpacity onPress={() => setForgotVisible(false)} accessibilityLabel="Close">
                 <CloseIcon size={20} color={theme.mute} />
               </TouchableOpacity>
             </View>
 
-            {forgotStep === 'request' ? (
+            {forgotStep === 'request' && (
               <>
                 <Text style={[styles.sub, { color: theme.mute, textAlign: 'left', marginBottom: 8 }]}>
-                  Enter your username or email address to receive a 6-digit reset code.
+                  Enter your email address to receive a 6-digit OTP code.
                 </Text>
-                <Text style={[styles.label, { color: theme.mute }]}>Username or Email</Text>
+                <Text style={[styles.label, { color: theme.mute }]}>Email</Text>
                 <TextInput
                   style={[
                     styles.input,
                     { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line },
                   ]}
+                  keyboardType="email-address"
                   autoCapitalize="none"
                   value={resetIdentifier}
                   onChangeText={setResetIdentifier}
-                  placeholder="Enter username or email"
+                  placeholder="Enter email"
                   placeholderTextColor={theme.mute}
                 />
                 <TouchableOpacity
@@ -389,18 +538,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   disabled={resetBusy}
                 >
                   <Text style={[styles.btnText, { color: theme.on }]}>
-                    {resetBusy ? 'Sending…' : 'Send reset code'}
+                    {resetBusy ? 'Sending…' : 'Send OTP code'}
                   </Text>
                 </TouchableOpacity>
               </>
-            ) : (
+            )}
+
+            {forgotStep === 'verify' && (
               <>
                 {!!resetInfo && (
                   <Text style={{ color: theme.clayDark, fontSize: 13, marginBottom: 8 }}>
                     {resetInfo}
                   </Text>
                 )}
-                <Text style={[styles.label, { color: theme.mute }]}>6-digit Reset Code</Text>
+                <Text style={[styles.label, { color: theme.mute }]}>6-digit OTP Code (from your email)</Text>
                 <TextInput
                   style={[
                     styles.input,
@@ -410,21 +561,36 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   maxLength={6}
                   value={resetCode}
                   onChangeText={setResetCode}
-                  placeholder="e.g. 123456"
+                  placeholder="Paste 6-digit OTP"
                   placeholderTextColor={theme.mute}
                 />
+                <TouchableOpacity
+                  style={[styles.btn, { backgroundColor: theme.clay }]}
+                  onPress={handleVerifyResetCode}
+                  disabled={resetBusy}
+                >
+                  <Text style={[styles.btnText, { color: theme.on }]}>
+                    {resetBusy ? 'Verifying…' : 'Verify OTP'}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={handleRequestResetCode}
+                  disabled={resetBusy}
+                  style={styles.linkContainer}
+                >
+                  <Text style={[styles.link, { color: theme.clayDark }]}>Resend OTP code</Text>
+                </TouchableOpacity>
+              </>
+            )}
+
+            {forgotStep === 'reset' && (
+              <>
+                {!!resetInfo && (
+                  <Text style={{ color: theme.clayDark, fontSize: 13, marginBottom: 8 }}>
+                    {resetInfo}
+                  </Text>
+                )}
                 <Text style={[styles.label, { color: theme.mute }]}>New Password (6+ characters)</Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line },
-                  ]}
-                  secureTextEntry
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  placeholder="New password"
-                  placeholderTextColor={theme.mute}
-                />
                 <View style={styles.pwWrap}>
                   <TextInput
                     style={[
@@ -451,17 +617,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </TouchableOpacity>
                 </View>
                 <Text style={[styles.label, { color: theme.mute }]}>Confirm New Password</Text>
-                <TextInput
-                  style={[
-                    styles.input,
-                    { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line },
-                  ]}
-                  secureTextEntry
-                  value={confirmNewPassword}
-                  onChangeText={setConfirmNewPassword}
-                  placeholder="Confirm password"
-                  placeholderTextColor={theme.mute}
-                />
                 <View style={styles.pwWrap}>
                   <TextInput
                     style={[
@@ -626,6 +781,57 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     fontSize: 16,
+  },
+  suggestMenu: {
+    marginTop: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    overflow: 'hidden',
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+  },
+  suggestItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    gap: 8,
+  },
+  suggestText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  suggestPassHint: {
+    fontSize: 12,
+    letterSpacing: 1,
+  },
+  rememberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxTick: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  rememberText: {
+    fontSize: 13,
   },
   btn: {
     width: '100%',

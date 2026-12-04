@@ -1,4 +1,3 @@
-import React, { useState } from 'react';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -68,12 +67,13 @@ export default function App() {
         if (token && user) {
           if (savedMode === 'ac' && user.role === 'admin') {
             setCurrentScreen('adminControl');
-          } else if (savedMode === 'leader' && (user.role === 'leader' || user.role === 'admin')) {
+          } else if (savedMode === 'leader' && user.role === 'leader') {
             setCurrentScreen('leader');
-          } else if (user.role === 'leader' && savedMode !== 'user') {
-            setCurrentScreen('leader');
-          } else {
+          } else if (savedMode === 'user' && user.role === 'officer') {
             setCurrentScreen('form');
+          } else {
+            await AsyncStorage.removeItem(LOGIN_MODE_KEY).catch(() => {});
+            await ApiService.logout();
           }
         }
       } catch {
@@ -88,7 +88,6 @@ export default function App() {
   }, []);
 
   // Screen Transitions
-  const handleLoginSuccess = (_user: UserSession, mode: LoginMode) => {
   const handleLoginSuccess = async (_user: UserSession, mode: LoginMode) => {
     setEditReport(null);
     await AsyncStorage.setItem(LOGIN_MODE_KEY, mode).catch(() => {});
@@ -151,66 +150,66 @@ export default function App() {
             </View>
           ) : (
             <>
-          {currentScreen === 'login' && (
-            <LoginScreen
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onLoginSuccess={handleLoginSuccess}
-            />
-          )}
+              {currentScreen === 'login' && (
+                <LoginScreen
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onLoginSuccess={handleLoginSuccess}
+                />
+              )}
 
-          {currentScreen === 'form' && (
-            <ReportFormScreen
-              theme={theme}
-              editReport={editReport}
-              onOpenReportsList={() => setCurrentScreen('list')}
-              onToggleTheme={toggleTheme}
-              onSignOut={handleSignOut}
-              onSubmitSuccess={handleSubmitSuccess}
-            />
-          )}
+              {currentScreen === 'form' && (
+                <ReportFormScreen
+                  theme={theme}
+                  editReport={editReport}
+                  onOpenReportsList={() => setCurrentScreen('list')}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
+                  onSubmitSuccess={handleSubmitSuccess}
+                />
+              )}
 
-          {currentScreen === 'done' && activeReport && (
-            <SubmittedScreen
-              theme={theme}
-              report={activeReport}
-              onBack={() => setCurrentScreen('form')}
-              onOpenPdf={handleOpenPdf}
-              onViewReportsList={() => setCurrentScreen('list')}
-              onStartNewReport={handleStartNewReport}
-              onToggleTheme={toggleTheme}
-              onSignOut={handleSignOut}
-            />
-          )}
+              {currentScreen === 'done' && activeReport && (
+                <SubmittedScreen
+                  theme={theme}
+                  report={activeReport}
+                  onBack={() => setCurrentScreen('form')}
+                  onOpenPdf={handleOpenPdf}
+                  onViewReportsList={() => setCurrentScreen('list')}
+                  onStartNewReport={handleStartNewReport}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
+                />
+              )}
 
-          {currentScreen === 'list' && (
-            <ReportsListScreen
-              theme={theme}
-              onBack={() => setCurrentScreen('form')}
-              onStartNewReport={handleStartNewReport}
-              onEditReport={handleEditReport}
-              onOpenPdf={handleOpenPdf}
-              onOpenOfficerPdf={handleOpenOfficerPdf}
-              onToggleTheme={toggleTheme}
-              onSignOut={handleSignOut}
-            />
-          )}
+              {currentScreen === 'list' && (
+                <ReportsListScreen
+                  theme={theme}
+                  onBack={() => setCurrentScreen('form')}
+                  onStartNewReport={handleStartNewReport}
+                  onEditReport={handleEditReport}
+                  onOpenPdf={handleOpenPdf}
+                  onOpenOfficerPdf={handleOpenOfficerPdf}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
+                />
+              )}
 
-          {currentScreen === 'leader' && (
-            <PeopleLeadersScreen
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onSignOut={handleSignOut}
-            />
-          )}
+              {currentScreen === 'leader' && (
+                <PeopleLeadersScreen
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
+                />
+              )}
 
-          {currentScreen === 'adminControl' && (
-            <AdminControlScreen
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              onSignOut={handleSignOut}
-            />
-          )}
+              {currentScreen === 'adminControl' && (
+                <AdminControlScreen
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onSignOut={handleSignOut}
+                />
+              )}
             </>
           )}
         </View>

@@ -11,7 +11,7 @@ const login = async (req, res, next) => {
     const { username, password } = req.body;
     const identifier = username.trim().toLowerCase();
 
-    // Find user by either username or email
+    // Find user by username or email
     const user = await User.findOne({
       $or: [{ username: identifier }, { email: identifier }]
     }).select('+passwordHash');
@@ -20,6 +20,14 @@ const login = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         message: 'Invalid username/email or password'
+      });
+    }
+
+    // Only Admin can log in with username OR email; People Leader and User must log in with email only
+    if (user.role !== ROLES.ADMIN && (!user.email || user.email.toLowerCase() !== identifier)) {
+      return res.status(401).json({
+        success: false,
+        message: 'Please sign in using your email address'
       });
     }
 
@@ -175,7 +183,7 @@ const forgotPassword = async (req, res, next) => {
     user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
     await user.save({ validateBeforeSave: false });
 
-    // Dispatch via Resend HTTP API if configured
+    // Dispatch via Resend HTTP API
     let emailSent = false;
     if (process.env.RESEND_API_KEY && user.email) {
       try {
@@ -186,29 +194,65 @@ const forgotPassword = async (req, res, next) => {
             Authorization: `Bearer ${process.env.RESEND_API_KEY}`
           },
           body: JSON.stringify({
-            from: process.env.EMAIL_FROM || 'i-Sign Support <noreply@isign.vic.gov.au>',
+            from: process.env.EMAIL_FROM || 'i-Sign <onboarding@resend.dev>',
             to: [user.email],
             subject: 'i-Sign Password Reset Code',
+            html: `<p>Hello ${user.name},</p><p>Your i-Sign password reset code is:</p><h2 style="letter-spacing:4px;">${resetCode}</h2><p>This code expires in 15 minutes.</p>`,
             text: `Hello ${user.name},\n\nYour i-Sign password reset code is: ${resetCode}\n\nThis code expires in 15 minutes.`
           })
         });
         emailSent = mailRes.ok;
+        if (!mailRes.ok) {
+          const errText = await mailRes.text().catch(() => '');
+          console.warn('[ForgotPassword] Resend API error:', mailRes.status, errText);
+        }
       } catch (mailErr) {
         console.warn('[ForgotPassword] Email dispatch failed:', mailErr.message);
       }
     }
 
     if (!emailSent) {
-      console.log(`[ForgotPassword] Reset code generated for "${user.username}" (${user.email}): ${resetCode}`);
+      console.log(`[ForgotPassword] Reset code generated for "${user.username}" (${user.email})`);
     }
 
     res.json({
       success: true,
       message: emailSent
-        ? `A 6-digit password reset code has been sent to ${user.email}.`
-        : 'A 6-digit password reset code has been generated. Check your email or contact Admin Control if email delivery is not configured.',
+        ? `A 6-digit password reset code has been sent to ${user.email}. Please check your inbox and enter the code below.`
+        : 'A 6-digit password reset code has been issued. Please check your email inbox.',
       emailSent,
-      ...(process.env.NODE_ENV !== 'production' && !emailSent ? { devResetCode: resetCode } : {})
+      ...(process.env.NODE_ENV === 'test' ? { testResetCode: resetCode } : {})
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// @desc    Verify 6-digit OTP reset code before allowing password change
+// @route   POST /api/auth/verify-reset-code
+// @access  Public
+const verifyResetCode = async (req, res, next) => {
+  try {
+    const identifier = req.body.identifier.trim().toLowerCase();
+    const { token } = req.body;
+    const hashedToken = crypto.createHash('sha256').update(token.trim()).digest('hex');
+
+    const user = await User.findOne({
+      $or: [{ username: identifier }, { email: identifier }],
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gt: new Date() }
+    }).select('+resetPasswordToken +resetPasswordExpires');
+
+    if (!user) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid or expired reset code. Please check your email and try again.'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: 'OTP verified. You can now set your new password.'
     });
   } catch (err) {
     next(err);
@@ -257,6 +301,7 @@ module.exports = {
   getMe,
   changePassword,
   forgotPassword,
+  verifyResetCode,
   resetPassword
 };
 

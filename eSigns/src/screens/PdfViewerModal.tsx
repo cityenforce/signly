@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   View,
@@ -7,12 +7,13 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   Share,
   Alert,
   NativeModules,
+  PermissionsAndroid,
   Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import qrcode from 'qrcode-generator';
 import { QRCodeView } from '../components/QRCodeView';
 import { SignPlate, getRuleText, getDayText, getTimeText } from '../components/SignPlate';
@@ -33,6 +34,33 @@ interface PdfViewerModalProps {
 
 const escHtml = (s: any) =>
   String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
+
+function buildQrPayload(r: SignReport): string {
+  return JSON.stringify({
+    ref: r.ref,
+    code: r.signCode || r.code,
+    date: (r.submitted || r.created || '').slice(0, 10),
+    client: r.client,
+    suburb: r.suburb,
+    street: r.street,
+    from: r.from || '',
+    to: r.to || '',
+    side: r.side,
+    address: r.address || '',
+    gps: r.gps || '',
+    officer: r.officer ? `${r.officer.name} (${r.officer.no || ''})` : '',
+    notes: (r.notes || '').trim().slice(0, 150),
+    signs: (r.signs || []).map(s => ({
+      type: s.type,
+      conds: (s.conds || []).map(c => ({
+        rule: getRuleText(c),
+        arrow: c.arrow || '',
+        day: getDayText(c),
+        time: getTimeText(c),
+      })),
+    })),
+  });
+}
 
 function makeQrSvg(payload: string, size = 180): string {
   try {
@@ -62,35 +90,24 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
   officerData,
   onClose,
 }) => {
-  if (!visible) return null;
+  const [downloading, setDownloading] = useState(false);
+  const [downloadedName, setDownloadedName] = useState<string | null>(null);
+  const autoDownloadedRef = useRef(false);
 
   const isOfficerReport = Boolean(officerData);
 
-  const handleShare = async () => {
-    try {
-      if (isOfficerReport && officerData) {
-        const textSummary = `i-Sign Officer Record\nReports: ${officerData.reports.length}\nFilters: Suburb: ${officerData.filters.suburb}, Condition: ${officerData.filters.condition}\nGenerated: ${new Date().toLocaleString()}`;
-        await Share.share({
-          message: textSummary,
-          title: 'i-Sign Officer Record',
-        });
-      } else if (report) {
-        const textSummary = `i-Sign Sign Report Record\nRef: ${report.ref}\nSign Code: ${report.signCode || report.code}\nLocation: ${report.street}, ${report.suburb} (${report.side} side)\nClient: ${report.client}\n${report.gps ? `GPS: ${report.gps}\n` : ''}Date: ${new Date(report.submitted || report.created || '').toLocaleString()}`;
-        await Share.share({
-          message: textSummary,
-          title: `i-Sign Record ${report.ref}`,
-        });
-      }
-    } catch {
-      Alert.alert('Share Failed', 'Unable to share document.');
-    }
-  };
-
-  const handleSavePdf = async () => {
+  const handleSavePdf = async (silent = false) => {
+    if (downloading) return;
+    setDownloading(true);
     try {
       const PdfModule = NativeModules.PdfModule;
-      if (Platform.OS !== 'android' || !PdfModule || typeof PdfModule.printHtml !== 'function') {
-        await handleShare();
+      const DownloadModule = NativeModules.DownloadModule;
+      if (
+        Platform.OS !== 'android' ||
+        ((!DownloadModule || typeof DownloadModule.savePdfWithNotification !== 'function') &&
+          (!PdfModule || typeof PdfModule.printHtml !== 'function'))
+      ) {
+        if (!silent) await handleShare();
         return;
       }
 
@@ -123,16 +140,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         </body></html>`;
       } else if (report) {
         jobName = `i-Sign-${report.signCode || report.code || report.ref}`;
-        const qrPayload = JSON.stringify({
-          ref: report.ref,
-          code: report.signCode || report.code,
-          date: (report.created || report.submitted || '').slice(0, 10),
-          client: report.client,
-          suburb: report.suburb,
-          street: report.street,
-          side: report.side,
-        });
-        const qrSvg = makeQrSvg(qrPayload, 170);
+        const qrSvg = makeQrSvg(buildQrPayload(report), 170);
         const signBlocks = (report.signs || [])
           .map(
             (s, idx) => `<div style="margin-top:12px;">
@@ -167,16 +175,77 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
       }
 
       if (html) {
-        await PdfModule.printHtml(html, jobName);
+        if (DownloadModule && typeof DownloadModule.savePdfWithNotification === 'function') {
+          const apiLevel = typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version) || 0;
+          if (apiLevel >= 33 && PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS) {
+            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => {});
+          }
+          if (apiLevel > 0 && apiLevel < 29) {
+            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.WRITE_EXTERNAL_STORAGE).catch(() => {});
+          }
+          const saved = await DownloadModule.savePdfWithNotification(html, `${jobName}.pdf`);
+          const fname = saved?.filename || `${jobName}.pdf`;
+          setDownloadedName(fname);
+          if (!silent) {
+            Alert.alert(
+              'PDF Downloaded',
+              `Saved ${fname} to Downloads. Tap the notification to open it in File Manager.`
+            );
+          }
+          return;
+        }
+        if (!silent && PdfModule && typeof PdfModule.printHtml === 'function') {
+          await PdfModule.printHtml(html, jobName);
+        }
       }
     } catch (err: any) {
-      Alert.alert('PDF Error', err?.message || 'Unable to generate PDF.');
+      if (!silent) {
+        Alert.alert('PDF Error', err?.message || 'Unable to generate PDF.');
+      }
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (visible && (report || officerData)) {
+      if (!autoDownloadedRef.current) {
+        autoDownloadedRef.current = true;
+        setDownloadedName(null);
+        handleSavePdf(true);
+      }
+    } else {
+      autoDownloadedRef.current = false;
+      setDownloadedName(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, report?.ref]);
+
+  if (!visible) return null;
+
+  const handleShare = async () => {
+    try {
+      if (isOfficerReport && officerData) {
+        const textSummary = `i-Sign Officer Record\nReports: ${officerData.reports.length}\nFilters: Suburb: ${officerData.filters.suburb}, Condition: ${officerData.filters.condition}\nGenerated: ${new Date().toLocaleString()}`;
+        await Share.share({
+          message: textSummary,
+          title: 'i-Sign Officer Record',
+        });
+      } else if (report) {
+        const textSummary = `i-Sign Sign Report Record\nRef: ${report.ref}\nSign Code: ${report.signCode || report.code}\nLocation: ${report.street}, ${report.suburb} (${report.side} side)\nClient: ${report.client}\n${report.gps ? `GPS: ${report.gps}\n` : ''}Date: ${new Date(report.submitted || report.created || '').toLocaleString()}`;
+        await Share.share({
+          message: textSummary,
+          title: `i-Sign Record ${report.ref}`,
+        });
+      }
+    } catch {
+      Alert.alert('Share Failed', 'Unable to share document.');
     }
   };
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg }]}>
+      <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg }]} edges={['top', 'left', 'right', 'bottom']}>
         {/* Modal Top Bar */}
         <View style={[styles.topBar, { borderBottomColor: theme.line }]}>
           <TouchableOpacity onPress={onClose} style={[styles.closeBtn, { flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
@@ -187,15 +256,25 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             {isOfficerReport ? 'Officer PDF' : 'Sign Report PDF'}
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <TouchableOpacity onPress={handleSavePdf} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <TouchableOpacity onPress={() => handleSavePdf(false)} disabled={downloading} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <PdfIcon size={16} color={theme.clayDark} />
-              <Text style={[styles.shareBtnText, { color: theme.clayDark }]}>Save PDF</Text>
+              <Text style={[styles.shareBtnText, { color: theme.clayDark }]}>
+                {downloading ? 'Saving…' : 'Download PDF'}
+              </Text>
             </TouchableOpacity>
             <TouchableOpacity onPress={handleShare} style={styles.shareBtn}>
               <Text style={[styles.shareBtnText, { color: theme.ink }]}>Share</Text>
             </TouchableOpacity>
           </View>
         </View>
+
+        {downloadedName && (
+          <View style={{ backgroundColor: '#E8F5E9', paddingVertical: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: '#C8E6C9' }}>
+            <Text style={{ color: '#1B5E20', fontSize: 12, fontWeight: '600', textAlign: 'center' }}>
+              Downloaded {downloadedName} — Tap notification to open in File Manager
+            </Text>
+          </View>
+        )}
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
           {/* Printable A4 Styled Document Sheet */}
@@ -238,12 +317,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                     </View>
                     <View style={styles.officerItemQr}>
                       <QRCodeView
-                        value={JSON.stringify({
-                          ref: r.ref,
-                          code: r.signCode || r.code,
-                          street: r.street,
-                          suburb: r.suburb,
-                        })}
+                        value={buildQrPayload(r)}
                         size={68}
                       />
                     </View>
@@ -256,19 +330,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 
                 <View style={styles.singleQrBox}>
                   <QRCodeView
-                    value={JSON.stringify({
-                      ref: report.ref,
-                      code: report.signCode || report.code,
-                      date: (report.created || report.submitted || '').slice(0, 10),
-                      client: report.client,
-                      suburb: report.suburb,
-                      street: report.street,
-                      from: report.from,
-                      to: report.to,
-                      side: report.side,
-                      address: report.address,
-                      gps: report.gps || '',
-                    })}
+                    value={buildQrPayload(report)}
                     size={160}
                   />
                 </View>

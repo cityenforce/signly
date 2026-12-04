@@ -86,7 +86,6 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
-  const handleExportCsv = () => {
   const triggerFileOpen = (url: string, filename: string) => {
     const a = document.createElement('a');
     a.href = url;
@@ -104,7 +103,6 @@ export const ReportsPage: React.FC = () => {
       condition,
       search
     });
-    window.open(url, '_blank');
     const filename = `i-Sign-reports-${new Date().toISOString().slice(0, 10)}.csv`;
     try {
       const token = localStorage.getItem('isign_token') || localStorage.getItem('esign_token');

@@ -92,9 +92,15 @@ describe('Signly Backend End-to-End Test Suite (Native Runner)', () => {
     officerUserId = res.body.data._id;
   });
 
-  test('POST /api/auth/login should authenticate Field Officer', async () => {
-    const res = await request(app).post('/api/auth/login').send({
+  test('POST /api/auth/login should reject Field Officer username login and authenticate with email', async () => {
+    const usernameRes = await request(app).post('/api/auth/login').send({
       username: 'officer1',
+      password: 'OfficerPassword123!'
+    });
+    assert.strictEqual(usernameRes.statusCode, 401);
+
+    const res = await request(app).post('/api/auth/login').send({
+      username: 'sarah.nguyen@signly.vic.gov.au',
       password: 'OfficerPassword123!'
     });
 
@@ -119,7 +125,7 @@ describe('Signly Backend End-to-End Test Suite (Native Runner)', () => {
 
     assert.strictEqual(res.statusCode, 201);
     const loginRes = await request(app).post('/api/auth/login').send({
-      username: 'officer2',
+      username: 'john.doe@signly.vic.gov.au',
       password: 'OfficerPassword123!'
     });
     secondOfficerToken = loginRes.body.token;
@@ -413,41 +419,51 @@ describe('Signly Backend End-to-End Test Suite (Native Runner)', () => {
     assert.strictEqual(verifyRes.statusCode, 404);
   });
 
-  test('Forgot & Reset Password: POST /api/auth/forgot-password and /reset-password should reset password', async () => {
+  test('Forgot & Reset Password: POST /api/auth/forgot-password, /verify-reset-code and /reset-password should reset password', async () => {
     const forgotRes = await request(app)
       .post('/api/auth/forgot-password')
-      .send({ identifier: 'officer1' });
+      .send({ identifier: 'sarah.nguyen@signly.vic.gov.au' });
 
     assert.strictEqual(forgotRes.statusCode, 200);
     assert.strictEqual(forgotRes.body.success, true);
-    assert.ok(forgotRes.body.devResetCode);
+    assert.strictEqual(forgotRes.body.devResetCode, undefined);
+    assert.ok(forgotRes.body.testResetCode);
 
-    // Wrong code rejected
-    const badRes = await request(app)
-      .post('/api/auth/reset-password')
+    // Wrong code rejected on verify-reset-code
+    const badVerifyRes = await request(app)
+      .post('/api/auth/verify-reset-code')
       .send({
-        identifier: 'officer1',
-        token: '000000',
-        newPassword: 'NewOfficerPassword123!'
+        identifier: 'sarah.nguyen@signly.vic.gov.au',
+        token: '000000'
       });
-    assert.strictEqual(badRes.statusCode, 400);
+    assert.strictEqual(badVerifyRes.statusCode, 400);
+
+    // Valid code verified
+    const okVerifyRes = await request(app)
+      .post('/api/auth/verify-reset-code')
+      .send({
+        identifier: 'sarah.nguyen@signly.vic.gov.au',
+        token: forgotRes.body.testResetCode
+      });
+    assert.strictEqual(okVerifyRes.statusCode, 200);
+    assert.strictEqual(okVerifyRes.body.success, true);
 
     // Valid code resets password
     const resetRes = await request(app)
       .post('/api/auth/reset-password')
       .send({
-        identifier: 'officer1',
-        token: forgotRes.body.devResetCode,
+        identifier: 'sarah.nguyen@signly.vic.gov.au',
+        token: forgotRes.body.testResetCode,
         newPassword: 'NewOfficerPassword123!'
       });
     assert.strictEqual(resetRes.statusCode, 200);
     assert.strictEqual(resetRes.body.success, true);
 
-    // Login with new password works
+    // Login with new password works using email
     const loginRes = await request(app)
       .post('/api/auth/login')
       .send({
-        username: 'officer1',
+        username: 'sarah.nguyen@signly.vic.gov.au',
         password: 'NewOfficerPassword123!'
       });
     assert.strictEqual(loginRes.statusCode, 200);

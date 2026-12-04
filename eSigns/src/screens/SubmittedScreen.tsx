@@ -76,7 +76,6 @@ export const SubmittedScreen: React.FC<SubmittedScreenProps> = ({
       contentContainerStyle={styles.scrollContent}
     >
       <View style={[styles.header, { borderBottomColor: theme.line }]}>
-        <Text style={[styles.headerTitle, { color: theme.ink }]}>
         <TouchableOpacity
           style={[styles.ico, { backgroundColor: theme.card, borderColor: theme.line }]}
           onPress={onBack}
@@ -209,14 +208,11 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   header: {
-    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingBottom: 12,
     borderBottomWidth: 1,
-    marginBottom: 12,
-    alignItems: 'center',
     marginBottom: 14,
   },
   headerTitle: {

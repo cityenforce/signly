@@ -4,10 +4,10 @@ export const SUBURB_STREETS: Record<string, string[]> = suburbsJson;
 
 export const CLIENTS = [
   'City of Greater Geelong',
-  'City Council',
-  'Main Roads Authority',
-  'Westfield Parking Co.',
-  'Harbour Shire',
+  'City of Melbourne',
+  'City of Melton',
+  'Monash City Council',
+  'Wyndham City Council',
 ];
 
 export const STYPES = [

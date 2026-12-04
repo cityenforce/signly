@@ -10,7 +10,6 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Logo } from '../components/Logo';
-import { LogoutIcon, ThemeIcon } from '../components/Icons';
 import { LogoutIcon, ThemeIcon, EyeIcon, EyeOffIcon } from '../components/Icons';
 import { ThemeColors } from '../constants/theme';
 import { ApiService } from '../services/api';
@@ -61,17 +60,16 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
   const handleSave = async () => {
     const cleanName = name.trim();
     const cleanNo = officerNo.trim();
-    const cleanUser = username.trim().toLowerCase();
     const cleanEmail = username.trim().toLowerCase();
 
-    if (!cleanName || !cleanUser) {
-      Alert.alert('Required', 'Enter a name and username.');
     if (!cleanName || !cleanEmail) {
       Alert.alert('Required', 'Enter a full name and email.');
       return;
     }
     if (roleTab === 'officer' && !cleanNo) {
       Alert.alert('Required', 'Enter the officer number.');
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       Alert.alert('Invalid Email', 'Please enter a valid email address.');
       return;
@@ -83,9 +81,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
 
     setSaving(true);
     try {
-      // Check if an existing account matches by officerNo (for User) or username (for People Leader)
-      const existing = filteredList.find((u) =>
-        roleTab === 'officer' ? u.officerNo === cleanNo : u.username === cleanUser
       // Check if an existing account matches by email/username (or officerNo if provided)
       const existing = filteredList.find(
         (u) =>
@@ -104,7 +99,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
       } else {
         await ApiService.createUser({
           name: cleanName,
-          username: cleanUser,
           username: cleanEmail,
           email: cleanEmail,
           password,
@@ -161,7 +155,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
           onPress={onSignOut}
           accessibilityLabel="Sign out"
         >
-          <Text style={[styles.ibText, { color: theme.ink }]}>⎋</Text>
           <LogoutIcon size={20} color={theme.ink} />
         </TouchableOpacity>
         <TouchableOpacity
@@ -169,7 +162,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
           onPress={onToggleTheme}
           accessibilityLabel="Theme"
         >
-          <Text style={[styles.ibText, { color: theme.ink }]}>◐</Text>
           <ThemeIcon size={20} color={theme.ink} />
         </TouchableOpacity>
       </View>
@@ -222,7 +214,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
 
           <Text style={[styles.label, { color: theme.mute }]}>
             {roleTab === 'officer' ? 'Officer number' : 'Employee number (optional)'}
-            {roleTab === 'officer' ? 'Officer number (optional)' : 'Employee number (optional)'}
           </Text>
           <TextInput
             style={[styles.input, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
@@ -233,7 +224,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
             placeholderTextColor={theme.mute}
           />
 
-          <Text style={[styles.label, { color: theme.mute }]}>Username</Text>
           <Text style={[styles.label, { color: theme.mute }]}>Email</Text>
           <TextInput
             style={[styles.input, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
@@ -242,20 +232,11 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            placeholder="e.g. sarah.nguyen"
             placeholder="e.g. sarah.nguyen@council.gov.au"
             placeholderTextColor={theme.mute}
           />
 
           <Text style={[styles.label, { color: theme.mute }]}>Password (6+ characters)</Text>
-          <TextInput
-            style={[styles.input, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry
-            placeholder="Minimum 6 characters"
-            placeholderTextColor={theme.mute}
-          />
           <View style={styles.pwWrap}>
             <TextInput
               style={[styles.input, styles.pwInput, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
@@ -290,7 +271,6 @@ export const AdminControlScreen: React.FC<AdminControlScreenProps> = ({
           </TouchableOpacity>
 
           <Text style={[styles.mut, { color: theme.mute }]}>
-            Saving an existing {roleTab === 'officer' ? 'officer number' : 'username'} updates the account and resets its password.
             Saving an existing email updates the account and resets its password.
           </Text>
         </View>

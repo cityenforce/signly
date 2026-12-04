@@ -23,7 +23,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // Forgot password state
-  const [forgotView, setForgotView] = useState<'none' | 'request' | 'reset'>('none');
+  const [forgotView, setForgotView] = useState<'none' | 'request' | 'verify' | 'reset'>('none');
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -53,13 +53,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       }
 
       if (!username.trim() || !password) {
-        throw new Error('Please enter username and password');
+        throw new Error('Please enter email and password');
+      }
+
+      if (!username.trim().includes('@')) {
+        throw new Error('Please sign in using your People Leader email address');
       }
 
       const res = await Api.login(username.trim(), password);
 
-      if (res.user.role !== 'leader' && res.user.role !== 'admin') {
-        throw new Error('Access denied. People Leader privileges required for this portal.');
+      if (res.user.role !== 'leader') {
+        throw new Error('Access denied. Only People Leader accounts can sign in to this portal.');
       }
 
       setAuthToken(res.token);
@@ -79,19 +83,37 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     setError(null);
     setSuccessMsg(null);
     if (!resetIdentifier.trim()) {
-      setError('Please enter your username or email.');
+      setError('Please enter your email.');
       return;
     }
     setLoading(true);
     try {
       const res = await Api.forgotPassword(resetIdentifier.trim());
       setSuccessMsg(res.message);
-      if (res.devResetCode) {
-        setResetCode(res.devResetCode);
-      }
-      setForgotView('reset');
+      setResetCode('');
+      setForgotView('verify');
     } catch (err: any) {
       setError(err.message || 'Could not send reset code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    if (!resetCode.trim()) {
+      setError('Please enter the 6-digit OTP code from your email.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await Api.verifyResetCode(resetIdentifier.trim(), resetCode.trim());
+      setSuccessMsg(res.message);
+      setForgotView('reset');
+    } catch (err: any) {
+      setError(err.message || 'Invalid or expired OTP code.');
     } finally {
       setLoading(false);
     }
@@ -162,11 +184,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       </button>
 
       <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-        <svg width="84" height="84" viewBox="0 0 64 64" aria-label="i-Sign" style={{ borderRadius: '16px', marginBottom: '12px' }}>
-          <rect width="64" height="64" rx="13" fill="#D97757" />
-          <rect x="14" y="14" width="36" height="36" rx="6" transform="rotate(45 32 32)" fill="#F5F4ED" />
-          <circle cx="32" cy="22.5" r="3.2" fill="#C15F3C" />
-          <rect x="29.2" y="28.5" width="5.6" height="13" rx="2.8" fill="#C15F3C" />
+        <svg width="84" height="84" viewBox="0 0 1254 1254" aria-label="i-Sign" style={{ borderRadius: '16px', marginBottom: '12px' }}>
+          <rect width="1254" height="1254" rx="236" fill="#DE6D4A" />
+          <g fill="#F9F8F2">
+            <ellipse cx="626" cy="506.5" rx="346" ry="337.5" />
+            <path d="M577 820H676V1035C676 1062 654 1084 626.5 1084S577 1062 577 1035Z" />
+          </g>
+          <path fill="#CF5D39" d="M630 284C735 284 802 332 816 365C819 372 820 378 820 385C820 409 800 428 775 428C759 428 746 421 737 410C716 383 680 365 630 365C572 365 529 388 529 420C529 447 555 457 600 464L694 480C783 496 834 529 834 598C834 677 747 739 632 739C537 739 466 700 438 650C432 640 429 632 429 623C429 599 449 579 473 579C492 579 508 589 516 605C533 638 576 660 632 660C692 660 736 635 736 605C736 580 713 570 668 563L575 547C486 531 432 494 432 426C432 346 516 284 630 284Z" />
         </svg>
 
         <h1 style={{ fontSize: '40px', marginBottom: '4px', fontWeight: 400 }}>
@@ -265,34 +289,53 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </form>
         )}
 
-        {forgotView === 'reset' && (
-          <form onSubmit={handleConfirmReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <h3 style={{ fontSize: '18px' }}>Reset password</h3>
+        {forgotView === 'verify' && (
+          <form onSubmit={handleVerifyReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h3 style={{ fontSize: '18px' }}>Verify OTP</h3>
+            <p style={{ fontSize: '13px', color: 'var(--mute)' }}>
+              Enter the 6-digit OTP sent to <b>{resetIdentifier}</b>.
+            </p>
             <div>
               <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>
-                6-digit Reset Code
+                6-digit OTP Code
               </label>
               <input
                 type="text"
                 value={resetCode}
                 onChange={(e) => setResetCode(e.target.value)}
-                placeholder="e.g. 123456"
+                placeholder="Paste 6-digit OTP"
+                maxLength={6}
                 required
                 style={{ width: '100%' }}
               />
             </div>
+            <button type="submit" className="btn" disabled={loading} style={{ width: '100%' }}>
+              {loading ? 'Verifying...' : 'Verify OTP'}
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestReset}
+              disabled={loading}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--clay)',
+                fontSize: '13px',
+                cursor: 'pointer'
+              }}
+            >
+              Resend OTP code
+            </button>
+          </form>
+        )}
+
+        {forgotView === 'reset' && (
+          <form onSubmit={handleConfirmReset} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h3 style={{ fontSize: '18px' }}>Set new password</h3>
             <div>
               <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>
                 New Password
               </label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                required
-                style={{ width: '100%' }}
-              />
               <div style={{ position: 'relative' }}>
                 <input
                   type={showNewPassword ? 'text' : 'password'}
@@ -393,17 +436,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div>
               <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>
-                Username
                 Email
               </label>
               <input
-                type="text"
+                type="email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter people leader username"
                 placeholder="Enter people leader email"
                 autoCapitalize="none"
-                autoComplete="username"
                 autoComplete="email"
                 required
                 style={{ width: '100%' }}
@@ -414,15 +454,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <label style={{ display: 'block', marginBottom: '6px', fontSize: '13px', fontWeight: 500 }}>
                 Password
               </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                autoComplete="current-password"
-                required
-                style={{ width: '100%' }}
-              />
               <div style={{ position: 'relative' }}>
                 <input
                   type={showPassword ? 'text' : 'password'}

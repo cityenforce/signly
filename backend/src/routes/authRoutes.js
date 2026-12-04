@@ -7,6 +7,7 @@ const {
   getMe,
   changePassword,
   forgotPassword,
+  verifyResetCode,
   resetPassword
 } = require('../controllers/authController');
 const { validate } = require('../middleware/validateMiddleware');
@@ -16,6 +17,7 @@ const {
   initialAdminSetupSchema,
   changePasswordSchema,
   forgotPasswordSchema,
+  verifyResetCodeSchema,
   resetPasswordSchema
 } = require('../validations/authValidation');
 
@@ -29,6 +31,7 @@ const resetLimiter = rateLimit({
 router.post('/login', validate(loginSchema), login);
 router.post('/setup-admin', validate(initialAdminSetupSchema), initialAdminSetup);
 router.post('/forgot-password', resetLimiter, validate(forgotPasswordSchema), forgotPassword);
+router.post('/verify-reset-code', resetLimiter, validate(verifyResetCodeSchema), verifyResetCode);
 router.post('/reset-password', resetLimiter, validate(resetPasswordSchema), resetPassword);
 
 // Protected endpoints

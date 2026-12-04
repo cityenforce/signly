@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -22,9 +22,11 @@ import {
   LogoutIcon,
   LocationIcon,
   RefreshIcon,
+  ChevronDownIcon,
 } from '../components/Icons';
 import { SignPlate } from '../components/SignPlate';
 import { CustomPickerModal } from '../components/CustomPickerModal';
+import { SearchableDropdown } from '../components/SearchableDropdown';
 import { ThemeColors } from '../constants/theme';
 import {
   SUBURB_STREETS,
@@ -38,7 +40,7 @@ import {
   WEEKDAYS,
   getRulesForSignType,
 } from '../constants/data';
-import { SignReport, Sign, Condition } from '../types';
+import { SignReport, Sign, Condition, ClientItem } from '../types';
 import { ApiService } from '../services/api';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 
@@ -78,7 +80,7 @@ const createEmptyCondition = (signType?: string): Condition => {
 };
 
 const createEmptySign = (): Sign => ({
-  type: STYPES[0],
+  type: '',
   conds: [createEmptyCondition(STYPES[0])],
 });
 
@@ -91,7 +93,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
   onSubmitSuccess,
 }) => {
   // Form State
-  const [client, setClient] = useState('City of Greater Geelong');
+  const [client, setClient] = useState('');
   const [suburb, setSuburb] = useState('');
   const [street, setStreet] = useState('');
   const [fromStreet, setFromStreet] = useState('');
@@ -100,11 +102,21 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
   const [address, setAddress] = useState('');
   const [gps, setGps] = useState('');
   const [notes, setNotes] = useState('');
-  const [signs, setSigns] = useState<Sign[]>([createEmptySign()]);
+  const [signs, setSigns] = useState<Sign[]>([]);
   const [photos, setPhotos] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
   const [fetchingGps, setFetchingGps] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [apiClients, setApiClients] = useState<ClientItem[]>([]);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    ApiService.getClients()
+      .then(list => {
+        if (Array.isArray(list)) setApiClients(list);
+      })
+      .catch(() => {});
+  }, []);
 
   // Picker Modal State
   const [pickerConfig, setPickerConfig] = useState<{
@@ -112,12 +124,14 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
     title: string;
     options: string[];
     selectedValue: string;
+    emptyMessage?: string;
     onSelect: (val: string) => void;
   }>({
     visible: false,
     title: '',
     options: [],
     selectedValue: '',
+    emptyMessage: undefined,
     onSelect: () => {},
   });
 
@@ -137,12 +151,12 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
       setSigns(
         editReport.signs && editReport.signs.length > 0
           ? JSON.parse(JSON.stringify(editReport.signs))
-          : [createEmptySign()]
+          : []
       );
       setPhotos(editReport.photos ? [...editReport.photos] : []);
       setErrorMsg('');
     } else {
-      setClient('City of Greater Geelong');
+      setClient('');
       setSuburb('');
       setStreet('');
       setFromStreet('');
@@ -151,25 +165,46 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
       setAddress('');
       setGps('');
       setNotes('');
-      setSigns([createEmptySign()]);
+      setSigns([]);
       setPhotos([]);
       setErrorMsg('');
     }
   }, [editReport]);
 
-  const streetList = suburb && SUBURB_STREETS[suburb] ? SUBURB_STREETS[suburb] : [];
+  const clientList = CLIENTS;
+
+  const availableSuburbs = useMemo(() => {
+    if (!client) return [];
+    const matched = apiClients.find(
+      c => c.name.trim().toLowerCase() === client.trim().toLowerCase()
+    );
+    if (matched) {
+      return [...(matched.suburbs || [])].sort();
+    }
+    if (client === 'City of Greater Geelong') {
+      return Object.keys(SUBURB_STREETS).sort();
+    }
+    return [];
+  }, [client, apiClients]);
+
+  const streetList = useMemo(() => {
+    if (!suburb || !availableSuburbs.includes(suburb)) return [];
+    return SUBURB_STREETS[suburb] ? [...SUBURB_STREETS[suburb]].sort() : [];
+  }, [suburb, availableSuburbs]);
 
   const openPicker = (
     title: string,
     options: string[],
     selectedValue: string,
-    onSelect: (val: string) => void
+    onSelect: (val: string) => void,
+    emptyMessage?: string
   ) => {
     setPickerConfig({
       visible: true,
       title,
       options,
       selectedValue,
+      emptyMessage,
       onSelect,
     });
   };
@@ -180,10 +215,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
   };
 
   const removeSign = (index: number) => {
-    setSigns(prev => {
-      const updated = prev.filter((_, i) => i !== index);
-      return updated.length > 0 ? updated : [createEmptySign()];
-    });
+    setSigns(prev => prev.filter((_, i) => i !== index));
   };
 
   const updateSignType = (index: number, val: string) => {
@@ -448,6 +480,8 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
       style={[styles.container, { backgroundColor: theme.bg }]}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
+      nestedScrollEnabled
+      scrollEnabled={!dropdownOpen}
     >
       {/* Top Header */}
       <View style={[styles.top, { borderBottomColor: theme.line }]}>
@@ -460,7 +494,6 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
           onPress={onOpenReportsList}
           accessibilityLabel="Submitted Reports"
         >
-          <Text style={[styles.icoText, { color: theme.ink }]}>☰</Text>
           <MenuIcon size={20} color={theme.ink} />
         </TouchableOpacity>
         <TouchableOpacity
@@ -475,7 +508,6 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
           onPress={onToggleTheme}
           accessibilityLabel="Toggle Theme"
         >
-          <Text style={[styles.icoText, { color: theme.ink }]}>◐</Text>
           <ThemeIcon size={20} color={theme.ink} />
         </TouchableOpacity>
       </View>
@@ -488,102 +520,103 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
         </Text>
         <TouchableOpacity
           style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
-          onPress={() => openPicker('Client name', CLIENTS, client, setClient)}
+          onPress={() =>
+            openPicker('Client name', clientList, client, val => {
+              if (val !== client) {
+                setClient(val);
+                setSuburb('');
+                setStreet('');
+                setFromStreet('');
+                setToStreet('');
+              }
+            })
+          }
         >
           <Text style={[styles.pickerValue, { color: client ? theme.ink : theme.mute }]}>
             {client || 'Select client'}
           </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+          <ChevronDownIcon size={16} color={theme.mute} />
         </TouchableOpacity>
 
-        {/* Suburb Dropdown (60 Suburbs!) */}
-        <Text style={[styles.label, { color: theme.mute }]}>
-          Suburb ({Object.keys(SUBURB_STREETS).length} available){' '}
-          <Text style={{ color: theme.clay }}>*</Text>
-        </Text>
-        <TouchableOpacity
-          style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
-          onPress={() =>
-            openPicker('Suburb', Object.keys(SUBURB_STREETS).sort(), suburb, val => {
+        {/* Suburb Dropdown (Client-scoped inline searchable combobox) */}
+        <View style={{ zIndex: 40 }}>
+          <Text style={[styles.label, { color: theme.mute }]}>
+            Suburb ({availableSuburbs.length} available){' '}
+            <Text style={{ color: theme.clay }}>*</Text>
+          </Text>
+          <SearchableDropdown
+            value={suburb}
+            options={availableSuburbs}
+            placeholder={
+              !client
+                ? 'Select client first'
+                : availableSuburbs.length
+                ? 'Type to search suburb…'
+                : 'No suburbs for this client'
+            }
+            emptyMessage={`No suburbs available for ${client}`}
+            theme={theme}
+            disabled={!client}
+            onDisabledPress={() => Alert.alert('Notice', 'Please select a client first.')}
+            onOpenChange={setDropdownOpen}
+            onSelect={val => {
               setSuburb(val);
               setStreet('');
               setFromStreet('');
               setToStreet('');
-            })
-          }
-        >
-          <Text style={[styles.pickerValue, { color: suburb ? theme.ink : theme.mute }]}>
-            {suburb || 'Select suburb'}
+            }}
+          />
+        </View>
+
+        {/* Street Name Dropdown (Dependent inline searchable combobox) */}
+        <View style={{ zIndex: 30 }}>
+          <Text style={[styles.label, { color: theme.mute }]}>
+            Street name ({streetList.length} streets){' '}
+            <Text style={{ color: theme.clay }}>*</Text>
           </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
-        </TouchableOpacity>
+          <SearchableDropdown
+            value={street}
+            options={streetList}
+            placeholder={suburb ? 'Type to search street…' : 'Select suburb first'}
+            emptyMessage="No streets available for this suburb"
+            theme={theme}
+            disabled={!suburb}
+            onDisabledPress={() => Alert.alert('Notice', 'Please select a suburb first.')}
+            onOpenChange={setDropdownOpen}
+            onSelect={setStreet}
+          />
+        </View>
 
-        {/* Street Name Dropdown (Dependent) */}
-        <Text style={[styles.label, { color: theme.mute }]}>
-          Street name ({streetList.length} streets){' '}
-          <Text style={{ color: theme.clay }}>*</Text>
-        </Text>
-        <TouchableOpacity
-          style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
-          onPress={() => {
-            if (!suburb) {
-              Alert.alert('Notice', 'Please select a suburb first.');
-              return;
-            }
-            openPicker('Street name', streetList, street, setStreet);
-          }}
-        >
-          <Text style={[styles.pickerValue, { color: street ? theme.ink : theme.mute }]}>
-            {street || (suburb ? 'Select street' : 'Select suburb first')}
-          </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
-        </TouchableOpacity>
+        {/* Between Street (From) - full width like i-Sign.html, with search */}
+        <View style={{ zIndex: 25 }}>
+          <Text style={[styles.label, { color: theme.mute }]}>Between street (from)</Text>
+          <SearchableDropdown
+            value={fromStreet}
+            options={streetList}
+            placeholder={suburb ? 'Type to search street…' : 'Select suburb first'}
+            emptyMessage="No streets available for this suburb"
+            theme={theme}
+            disabled={!suburb}
+            onDisabledPress={() => Alert.alert('Notice', 'Please select a suburb first.')}
+            onOpenChange={setDropdownOpen}
+            onSelect={setFromStreet}
+          />
+        </View>
 
-        {/* Between Streets (From / To) */}
-        <View style={styles.two}>
-          <View style={styles.col}>
-            <Text style={[styles.label, { color: theme.mute }]}>Between street (from)</Text>
-            <TouchableOpacity
-              style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
-              onPress={() => {
-                if (!suburb) {
-                  Alert.alert('Notice', 'Please select a suburb first.');
-                  return;
-                }
-                openPicker('Between street (from)', streetList, fromStreet, setFromStreet);
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.pickerValue, { color: fromStreet ? theme.ink : theme.mute }]}
-              >
-                {fromStreet || 'Select street'}
-              </Text>
-              <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.col}>
-            <Text style={[styles.label, { color: theme.mute }]}>Between street (to)</Text>
-            <TouchableOpacity
-              style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
-              onPress={() => {
-                if (!suburb) {
-                  Alert.alert('Notice', 'Please select a suburb first.');
-                  return;
-                }
-                openPicker('Between street (to)', streetList, toStreet, setToStreet);
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.pickerValue, { color: toStreet ? theme.ink : theme.mute }]}
-              >
-                {toStreet || 'Select street'}
-              </Text>
-              <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
-            </TouchableOpacity>
-          </View>
+        {/* Between Street (To) - full width like i-Sign.html, with search */}
+        <View style={{ zIndex: 20 }}>
+          <Text style={[styles.label, { color: theme.mute }]}>Between street (to)</Text>
+          <SearchableDropdown
+            value={toStreet}
+            options={streetList}
+            placeholder={suburb ? 'Type to search street…' : 'Select suburb first'}
+            emptyMessage="No streets available for this suburb"
+            theme={theme}
+            disabled={!suburb}
+            onDisabledPress={() => Alert.alert('Notice', 'Please select a suburb first.')}
+            onOpenChange={setDropdownOpen}
+            onSelect={setToStreet}
+          />
         </View>
 
         {/* Side of Street */}
@@ -597,7 +630,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
           <Text style={[styles.pickerValue, { color: side ? theme.ink : theme.mute }]}>
             {side || 'Select side'}
           </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+          <ChevronDownIcon size={16} color={theme.mute} />
         </TouchableOpacity>
 
         {/* Address */}
@@ -714,7 +747,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
               <Text style={[styles.pickerValue, { color: sign.type ? theme.ink : theme.mute }]}>
                 {sign.type || 'Select sign type'}
               </Text>
-              <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+              <ChevronDownIcon size={16} color={theme.mute} />
             </TouchableOpacity>
 
             {/* Conditions within this Sign */}
@@ -753,7 +786,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
                   <Text style={[styles.pickerValue, { color: cond.rule ? theme.ink : theme.mute }]}>
                     {cond.rule || 'Select restriction'}
                   </Text>
-                  <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+                  <ChevronDownIcon size={16} color={theme.mute} />
                 </TouchableOpacity>
 
                 {/* Speed selector if Speed Limit */}
@@ -771,7 +804,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
                       <Text style={[styles.pickerValue, { color: theme.ink }]}>
                         {cond.speed || '60'} km/h
                       </Text>
-                      <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+                      <ChevronDownIcon size={16} color={theme.mute} />
                     </TouchableOpacity>
                   </View>
                 )}
@@ -816,7 +849,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
                   <Text style={[styles.pickerValue, { color: theme.ink }]}>
                     {ARROW_OPTIONS.find(a => a.value === cond.arrow)?.label || 'No arrow'}
                   </Text>
-                  <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+                  <ChevronDownIcon size={16} color={theme.mute} />
                 </TouchableOpacity>
 
                 {/* Days Selector */}
@@ -832,7 +865,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
                   <Text style={[styles.pickerValue, { color: cond.day ? theme.ink : theme.mute }]}>
                     {cond.day || '(blank)'}
                   </Text>
-                  <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+                  <ChevronDownIcon size={16} color={theme.mute} />
                 </TouchableOpacity>
 
                 {/* Custom days input if 'Custom' */}
@@ -900,7 +933,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
                   <Text style={[styles.pickerValue, { color: cond.time ? theme.ink : theme.mute }]}>
                     {cond.time || '(blank)'}
                   </Text>
-                  <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+                  <ChevronDownIcon size={16} color={theme.mute} />
                 </TouchableOpacity>
 
                 {/* Custom text input if 'Custom text' */}
@@ -979,26 +1012,32 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
       {/* Sign Preview Card */}
       <View style={[styles.card, { backgroundColor: theme.card, borderColor: theme.line }]}>
         <Text style={[styles.cardTitle, { color: theme.ink }]}>Sign preview</Text>
-        {signs.map((s, sIdx) => (
-          <View key={sIdx} style={styles.marginTop12}>
-            <Text style={[styles.previewGroupLabel, { color: theme.mute }]}>
-              Sign {sIdx + 1}: {s.type}
+        {signs.length === 0 ? (
+          <Text style={[styles.hint, { color: theme.mute }]}>Add a sign to see its preview.</Text>
+        ) : (
+          <>
+            {signs.map((s, sIdx) => (
+              <View key={sIdx} style={styles.marginTop12}>
+                <Text style={[styles.previewGroupLabel, { color: theme.mute }]}>
+                  Sign {sIdx + 1}{s.type ? `: ${s.type}` : ''}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.platesScroll}
+                >
+                  {s.conds.map((c, cIdx) => (
+                    <SignPlate key={cIdx} condition={c} />
+                  ))}
+                </ScrollView>
+              </View>
+            ))}
+            <Text style={[styles.hint, { color: theme.mute }]}>
+              Indicative preview only. Verify against the current Department of Transport and
+              Planning standard (AS 1742.11) before manufacture.
             </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.platesScroll}
-            >
-              {s.conds.map((c, cIdx) => (
-                <SignPlate key={cIdx} condition={c} />
-              ))}
-            </ScrollView>
-          </View>
-        ))}
-        <Text style={[styles.hint, { color: theme.mute }]}>
-          Indicative preview only. Verify against the current Department of Transport and
-          Planning standard (AS 1742.11) before manufacture.
-        </Text>
+          </>
+        )}
       </View>
 
       {/* Photos Card */}
@@ -1057,6 +1096,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
         title={pickerConfig.title}
         options={pickerConfig.options}
         selectedValue={pickerConfig.selectedValue}
+        emptyMessage={pickerConfig.emptyMessage}
         theme={theme}
         onSelect={pickerConfig.onSelect}
         onClose={() => setPickerConfig(prev => ({ ...prev, visible: false }))}

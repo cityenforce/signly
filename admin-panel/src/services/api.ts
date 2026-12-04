@@ -64,9 +64,16 @@ export const Api = {
   },
 
   async forgotPassword(identifier: string) {
-    return request<{ success: boolean; message: string; devResetCode?: string }>('/auth/forgot-password', {
+    return request<{ success: boolean; message: string }>('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify({ identifier })
+    });
+  },
+
+  async verifyResetCode(identifier: string, token: string) {
+    return request<{ success: boolean; message: string }>('/auth/verify-reset-code', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, token })
     });
   },
 

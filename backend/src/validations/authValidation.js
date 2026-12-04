@@ -48,6 +48,13 @@ const forgotPasswordSchema = z.object({
   })
 });
 
+const verifyResetCodeSchema = z.object({
+  body: z.object({
+    identifier: z.string().min(1, 'Username or email is required').trim(),
+    token: z.string().min(4, 'Reset code is required').trim()
+  })
+});
+
 const resetPasswordSchema = z.object({
   body: z.object({
     identifier: z.string().min(1, 'Username or email is required').trim(),
@@ -63,6 +70,7 @@ module.exports = {
   updateProfileSchema,
   changePasswordSchema,
   forgotPasswordSchema,
+  verifyResetCodeSchema,
   resetPasswordSchema
 };
 
