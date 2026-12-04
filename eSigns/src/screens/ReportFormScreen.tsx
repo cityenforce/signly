@@ -122,7 +122,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
   const [pickerConfig, setPickerConfig] = useState<{
     visible: boolean;
     title: string;
-    options: string[];
+    options: (string | { label: string; value: string })[];
     selectedValue: string;
     emptyMessage?: string;
     onSelect: (val: string) => void;
@@ -194,7 +194,7 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
 
   const openPicker = (
     title: string,
-    options: string[],
+    options: (string | { label: string; value: string })[],
     selectedValue: string,
     onSelect: (val: string) => void,
     emptyMessage?: string
@@ -373,18 +373,48 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
 
   const openCamera = async () => {
     try {
+      if (Platform.OS === 'android') {
+        const granted = await PermissionsAndroid.request(
+          PermissionsAndroid.PERMISSIONS.CAMERA,
+          {
+            title: 'Camera Permission',
+            message: 'i-Sign needs camera access to take sign photos.',
+            buttonPositive: 'Allow',
+            buttonNegative: 'Cancel',
+          }
+        );
+        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+          Alert.alert('Camera Permission', 'Camera permission is required to take a photo.');
+          return;
+        }
+      }
+
       const result = await launchCamera({
         mediaType: 'photo',
         maxWidth: 480,
         maxHeight: 480,
         quality: 0.7,
         includeBase64: true,
+        saveToPhotos: false,
       });
-      if (result.assets && result.assets[0]?.base64) {
-        setPhotos(p => [...p, `data:image/jpeg;base64,${result.assets![0].base64}`]);
+
+      if (result.didCancel) return;
+      if (result.errorCode) {
+        Alert.alert('Camera Error', result.errorMessage || `Unable to open camera (${result.errorCode}).`);
+        return;
       }
-    } catch (e) {
-      console.warn('Camera error:', e);
+
+      const asset = result.assets?.[0];
+      const photoUri = asset?.base64
+        ? `data:image/jpeg;base64,${asset.base64}`
+        : asset?.uri;
+      if (photoUri) {
+        setPhotos(p => [...p, photoUri].slice(0, 5));
+      } else {
+        Alert.alert('Camera Error', 'No photo was captured.');
+      }
+    } catch (e: any) {
+      Alert.alert('Camera Error', e?.message || 'Unable to launch camera.');
     }
   };
 
@@ -397,11 +427,20 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
         quality: 0.7,
         includeBase64: true,
       });
-      if (result.assets && result.assets[0]?.base64) {
-        setPhotos(p => [...p, `data:image/jpeg;base64,${result.assets![0].base64}`]);
+      if (result.didCancel) return;
+      if (result.errorCode) {
+        Alert.alert('Gallery Error', result.errorMessage || `Unable to open gallery (${result.errorCode}).`);
+        return;
       }
-    } catch (e) {
-      console.warn('Gallery error:', e);
+      const asset = result.assets?.[0];
+      const photoUri = asset?.base64
+        ? `data:image/jpeg;base64,${asset.base64}`
+        : asset?.uri;
+      if (photoUri) {
+        setPhotos(p => [...p, photoUri].slice(0, 5));
+      }
+    } catch (e: any) {
+      Alert.alert('Gallery Error', e?.message || 'Unable to open gallery.');
     }
   };
 
@@ -470,9 +509,22 @@ export const ReportFormScreen: React.FC<ReportFormScreenProps> = ({
     } else {
       await ApiService.saveReport(reportData);
     }
+    const saveRes = editReport
+      ? await ApiService.updateReport(ref, reportData)
+      : await ApiService.saveReport(reportData);
+
+    const finalReport: SignReport = saveRes.data
+      ? {
+          ...reportData,
+          qrToken: saveRes.data.qrToken || reportData.qrToken,
+          qrTokenRevoked: saveRes.data.qrTokenRevoked,
+          updated: saveRes.data.updated ?? reportData.updated,
+        }
+      : reportData;
 
     setIsSubmitting(false);
     onSubmitSuccess(reportData);
+    onSubmitSuccess(finalReport);
   };
 
   return (

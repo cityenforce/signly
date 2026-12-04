@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const crypto = require('crypto');
 
 const conditionSchema = new mongoose.Schema(
   {
@@ -147,6 +148,26 @@ const reportSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
       index: true
+    },
+    qrToken: {
+      type: String,
+      unique: true,
+      sparse: true,
+      trim: true,
+      index: true
+    },
+    qrTokenRevoked: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    qrTokenRevokedAt: {
+      type: Date,
+      default: null
+    },
+    qrTokenCreatedAt: {
+      type: Date,
+      default: Date.now
     }
   },
   {
@@ -171,6 +192,10 @@ reportSchema.pre('save', function () {
   }
   if (!this.signCode && this.code) {
     this.signCode = this.code;
+  }
+  if (!this.qrToken) {
+    this.qrToken = crypto.randomBytes(24).toString('base64url');
+    this.qrTokenCreatedAt = new Date();
   }
 });
 

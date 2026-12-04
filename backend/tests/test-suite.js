@@ -469,4 +469,79 @@ describe('Signly Backend End-to-End Test Suite (Native Runner)', () => {
     assert.strictEqual(loginRes.statusCode, 200);
     assert.strictEqual(loginRes.body.success, true);
   });
+
+  test('QR Code Report Access System: token generation, public API, HTML page, update sync, invalid & revoked tokens', async () => {
+    const createRes = await request(app)
+      .post('/api/reports')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({
+        ref: '261204QR01',
+        code: 'SGN-QR01-ABCD',
+        client: 'City of Greater Geelong',
+        suburb: 'Geelong',
+        street: 'Ryrie Street',
+        from: 'Bellerine Street',
+        to: 'Yarra Street',
+        side: 'North',
+        address: '100 Ryrie Street',
+        gps: '-38.149918,144.361715',
+        notes: 'Initial QR report note',
+        signs: [{ type: 'Parking Restrictions', conds: [{ rule: '1P', arrow: '→', day: 'Mon–Fri', time: '9am–5pm' }] }]
+      });
+
+    assert.strictEqual(createRes.statusCode, 201);
+    const token = createRes.body.data.qrToken;
+    assert.ok(token && token.length >= 24);
+    assert.notStrictEqual(token, '261204QR01');
+
+    // Public JSON endpoint returns sanitized fields only
+    const pubJson = await request(app).get(`/api/public/reports/${token}`);
+    assert.strictEqual(pubJson.statusCode, 200);
+    assert.strictEqual(pubJson.body.success, true);
+    assert.strictEqual(pubJson.body.data.ref, '261204QR01');
+    assert.strictEqual(pubJson.body.data.code, 'SGN-QR01-ABCD');
+    assert.strictEqual(pubJson.body.data._id, undefined);
+    assert.strictEqual(pubJson.body.data.officer, undefined);
+    assert.strictEqual(pubJson.body.data.photoKeys, undefined);
+
+    // Public HTML page /r/:token renders report details
+    const pubHtml = await request(app).get(`/r/${token}`);
+    assert.strictEqual(pubHtml.statusCode, 200);
+    assert.ok(pubHtml.text.includes('261204QR01'));
+    assert.ok(pubHtml.text.includes('SGN-QR01-ABCD'));
+    assert.ok(pubHtml.text.includes('Download Report PDF'));
+    assert.ok(pubHtml.text.includes('View Location on Google Maps'));
+
+    // Updating report preserves token and shows latest info
+    const updateRes = await request(app)
+      .put('/api/reports/261204QR01')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({
+        notes: 'Updated QR report note after field check'
+      });
+    assert.strictEqual(updateRes.statusCode, 200);
+    assert.strictEqual(updateRes.body.data.qrToken, token);
+
+    const pubUpdated = await request(app).get(`/api/public/reports/${token}`);
+    assert.strictEqual(pubUpdated.statusCode, 200);
+    assert.strictEqual(pubUpdated.body.data.notes, 'Updated QR report note after field check');
+
+    // Invalid and non-existent tokens
+    const badToken = await request(app).get('/api/public/reports/short');
+    assert.strictEqual(badToken.statusCode, 400);
+    const missingToken = await request(app).get('/r/nonexistent_token_1234567890');
+    assert.strictEqual(missingToken.statusCode, 404);
+
+    // Revoking token blocks public access
+    const revokeRes = await request(app)
+      .post('/api/reports/261204QR01/qr-revoke')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ revokeOnly: true });
+    assert.strictEqual(revokeRes.statusCode, 200);
+
+    const revokedJson = await request(app).get(`/api/public/reports/${token}`);
+    assert.strictEqual(revokedJson.statusCode, 403);
+    const revokedHtml = await request(app).get(`/r/${token}`);
+    assert.strictEqual(revokedHtml.statusCode, 403);
+  });
 });

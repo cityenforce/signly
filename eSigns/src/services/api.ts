@@ -196,9 +196,34 @@ export const ApiService = {
     return { reports: local, fromServer: false };
   },
 
+  getReportQrUrl(report: SignReport): string {
+    const origin = ENV.API_BASE_URL.replace(/\/api\/?$/, '');
+    if (report.qrToken) {
+      return `${origin}/r/${report.qrToken}`;
+    }
+    return `${origin}/r/unavailable`;
+  },
+
+  async getReportByRef(ref: string): Promise<SignReport | null> {
+    try {
+      const res = await fetchWithTimeout(`${ENV.API_BASE_URL}/reports/${encodeURIComponent(ref)}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          await StorageService.upsertLocalReport(json.data);
+          return json.data as SignReport;
+        }
+      }
+    } catch (err) {
+      console.warn('Failed to fetch report by ref:', err);
+    }
+    return null;
+  },
+
   async saveReport(
     report: SignReport
   ): Promise<{ success: boolean; fromServer: boolean }> {
+  ): Promise<{ success: boolean; fromServer: boolean; data?: SignReport }> {
     // Always store locally first so data is never lost
     await StorageService.upsertLocalReport(report);
 
@@ -211,6 +236,12 @@ export const ApiService = {
 
       if (res.ok) {
         return { success: true, fromServer: true };
+        const json = await res.json().catch(() => null);
+        const serverReport = json?.data as SignReport | undefined;
+        if (serverReport) {
+          await StorageService.upsertLocalReport({ ...report, ...serverReport });
+        }
+        return { success: true, fromServer: true, data: serverReport };
       }
     } catch (err) {
       console.warn('Backend save failed, saved to local offline storage:', err);
@@ -223,6 +254,7 @@ export const ApiService = {
     ref: string,
     report: SignReport
   ): Promise<{ success: boolean; fromServer: boolean }> {
+  ): Promise<{ success: boolean; fromServer: boolean; data?: SignReport }> {
     await StorageService.upsertLocalReport(report);
 
     try {
@@ -237,6 +269,12 @@ export const ApiService = {
 
       if (res.ok) {
         return { success: true, fromServer: true };
+        const json = await res.json().catch(() => null);
+        const serverReport = json?.data as SignReport | undefined;
+        if (serverReport) {
+          await StorageService.upsertLocalReport({ ...report, ...serverReport });
+        }
+        return { success: true, fromServer: true, data: serverReport };
       }
     } catch (err) {
       console.warn('Backend update failed, saved to local offline storage:', err);

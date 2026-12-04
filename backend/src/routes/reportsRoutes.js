@@ -6,6 +6,7 @@ const {
   createReport,
   updateReport,
   deleteReport,
+  revokeQrToken,
   exportCsv,
   getDashboardStats,
   importReports,
@@ -51,6 +52,9 @@ router.post('/', validate(createReportSchema), (req, res, next) => {
 
 // Update report
 router.put('/:ref', validate(updateReportSchema), authenticate, updateReport);
+
+// Revoke or rotate QR token
+router.post('/:ref/qr-revoke', authenticate, revokeQrToken);
 
 // Delete report (Admin / Leader only)
 router.delete('/:ref', authenticate, requireRole(ROLES.ADMIN, ROLES.LEADER), deleteReport);

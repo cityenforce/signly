@@ -74,8 +74,7 @@ export const SignPlate: React.FC<SignPlateProps> = ({ condition, scale = 1 }) =>
   }
 
   const isMeter = /Meter/.test(r);
-  const isP = /^[\d/]+P$/.test(r);
-  const sub = isMeter ? 'METER' : isP ? 'TICKET' : '';
+  const sub = isMeter ? 'METER' : '';
   const base = r.replace(/ (Meter)$/, '');
   const words = base.split(' ');
 

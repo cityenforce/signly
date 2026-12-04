@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const Report = require('../models/Report');
 const Area = require('../models/Area');
 const User = require('../models/User');
@@ -255,12 +256,19 @@ const getReportByRef = async (req, res, next) => {
   try {
     const { ref } = req.params;
     const report = await Report.findOne({ ref }).lean();
+    let report = await Report.findOne({ ref }).lean();
 
     if (!report) {
       return res.status(404).json({
         success: false,
         message: `Report with reference ${ref} not found`
       });
+    }
+
+    if (!report.qrToken) {
+      const token = crypto.randomBytes(24).toString('base64url');
+      await Report.updateOne({ _id: report._id }, { $set: { qrToken: token, qrTokenCreatedAt: new Date() } });
+      report.qrToken = token;
     }
 
     let photos = report.photos || [];
@@ -315,10 +323,15 @@ const createReport = async (req, res, next) => {
       req.user ? req.user._id : null
     );
 
+    const { qrToken: _ignoreToken, qrTokenRevoked: _ignoreRevoked, qrTokenRevokedAt: _ignoreRevAt, ...safePayload } = payload;
+
     const reportData = {
       ...payload,
+      ...safePayload,
       code,
       signCode: code,
+      qrToken: existing?.qrToken || crypto.randomBytes(24).toString('base64url'),
+      qrTokenRevoked: existing?.qrTokenRevoked || false,
       officer: officerData.name ? officerData : (existing?.officer || { name: 'Unassigned', no: '' }),
       photos: processedPhotos.length > 0 ? processedPhotos : (payload.photos || []),
       photoKeys: photoKeys.length > 0 ? photoKeys : (existing?.photoKeys || []),
@@ -387,6 +400,12 @@ const updateReport = async (req, res, next) => {
     }
 
     payload.updated = new Date();
+    const { qrToken: _ignoreToken, qrTokenRevoked: _ignoreRevoked, qrTokenRevokedAt: _ignoreRevAt, ...safePayload } = payload;
+    safePayload.updated = new Date();
+    if (!existing.qrToken) {
+      safePayload.qrToken = crypto.randomBytes(24).toString('base64url');
+      safePayload.qrTokenCreatedAt = new Date();
+    }
     if (Array.isArray(payload.photos)) {
       const { photos: processedPhotos, photoKeys, attachmentIds } = await processPhotosForReport(
         payload.photos,
@@ -397,9 +416,14 @@ const updateReport = async (req, res, next) => {
       if (photoKeys.length > 0) payload.photoKeys = photoKeys;
       if (attachmentIds.length > 0) payload.attachments = attachmentIds;
       payload.photoCount = processedPhotos.length;
+      safePayload.photos = processedPhotos;
+      if (photoKeys.length > 0) safePayload.photoKeys = photoKeys;
+      if (attachmentIds.length > 0) safePayload.attachments = attachmentIds;
+      safePayload.photoCount = processedPhotos.length;
     }
 
     const updated = await Report.findOneAndUpdate({ ref }, payload, {
+    const updated = await Report.findOneAndUpdate({ ref }, safePayload, {
       new: true,
       runValidators: true
     });
@@ -763,12 +787,67 @@ const removeDemoData = async (req, res, next) => {
   }
 };
 
+// @desc    Revoke or rotate QR access token for a report
+// @route   POST /api/reports/:ref/qr-revoke
+// @access  Authenticated (Admin, Leader, or Report Owner)
+const revokeQrToken = async (req, res, next) => {
+  try {
+    const { ref } = req.params;
+    const { revokeOnly = true } = req.body || {};
+    const report = await Report.findOne({ ref });
+
+    if (!report) {
+      return res.status(404).json({
+        success: false,
+        message: `Report with reference ${ref} not found`
+      });
+    }
+
+    if (req.user && req.user.role === ROLES.OFFICER) {
+      if (
+        report.officer &&
+        report.officer.userId &&
+        report.officer.userId.toString() !== req.user._id.toString()
+      ) {
+        return res.status(403).json({
+          success: false,
+          message: 'You are not authorized to revoke QR access for this report.'
+        });
+      }
+    }
+
+    if (revokeOnly) {
+      report.qrTokenRevoked = true;
+      report.qrTokenRevokedAt = new Date();
+    } else {
+      report.qrToken = crypto.randomBytes(24).toString('base64url');
+      report.qrTokenRevoked = false;
+      report.qrTokenRevokedAt = null;
+      report.qrTokenCreatedAt = new Date();
+    }
+    await report.save();
+
+    res.json({
+      success: true,
+      message: revokeOnly ? 'QR access token revoked' : 'QR access token rotated',
+      data: {
+        ref: report.ref,
+        qrToken: report.qrToken,
+        qrTokenRevoked: report.qrTokenRevoked
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
 module.exports = {
   getReports,
   getReportByRef,
   createReport,
   updateReport,
   deleteReport,
+  revokeQrToken,
   exportCsv,
   getDashboardStats,
   importReports,

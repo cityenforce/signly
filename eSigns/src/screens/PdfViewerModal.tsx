@@ -20,6 +20,7 @@ import { SignPlate, getRuleText, getDayText, getTimeText } from '../components/S
 import { CloseIcon, PdfIcon } from '../components/Icons';
 import { ThemeColors } from '../constants/theme';
 import { SignReport } from '../types';
+import { ApiService } from '../services/api';
 
 interface PdfViewerModalProps {
   visible: boolean;
@@ -35,31 +36,35 @@ interface PdfViewerModalProps {
 const escHtml = (s: any) =>
   String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] || c));
 
-function buildQrPayload(r: SignReport): string {
-  return JSON.stringify({
-    ref: r.ref,
-    code: r.signCode || r.code,
-    date: (r.submitted || r.created || '').slice(0, 10),
-    client: r.client,
-    suburb: r.suburb,
-    street: r.street,
-    from: r.from || '',
-    to: r.to || '',
-    side: r.side,
-    address: r.address || '',
-    gps: r.gps || '',
-    officer: r.officer ? `${r.officer.name} (${r.officer.no || ''})` : '',
-    notes: (r.notes || '').trim().slice(0, 150),
-    signs: (r.signs || []).map(s => ({
-      type: s.type,
-      conds: (s.conds || []).map(c => ({
-        rule: getRuleText(c),
-        arrow: c.arrow || '',
-        day: getDayText(c),
-        time: getTimeText(c),
-      })),
-    })),
-  });
+export function buildQrPayload(r: SignReport): string {
+  const date = (r.submitted || r.created || '').slice(0, 10);
+  const lines = [
+    'i-Sign Report',
+    `Ref: ${r.ref}`,
+    `Code: ${r.signCode || r.code || ''}`,
+    date ? `Date: ${date}` : '',
+    r.client ? `Client: ${r.client}` : '',
+    `Location: ${r.street || ''}${r.suburb ? `, ${r.suburb}` : ''}${r.side ? ` (${r.side})` : ''}`,
+    r.from || r.to ? `Between: ${r.from || '-'} and ${r.to || '-'}` : '',
+    r.address ? `Address: ${r.address}` : '',
+    r.gps ? `GPS: ${r.gps}` : '',
+    r.officer ? `Officer: ${r.officer.name}${r.officer.no ? ` #${r.officer.no}` : ''}` : '',
+    r.notes?.trim() ? `Notes: ${r.notes.trim().slice(0, 150)}` : '',
+  ].filter(Boolean);
+
+  const signLines = (r.signs || []).flatMap((s, idx) =>
+    (s.conds || []).map(c => {
+      const parts = [
+        `${getRuleText(c)}${c.arrow ? ` ${c.arrow}` : ''}`,
+        getDayText(c),
+        getTimeText(c),
+      ].filter(Boolean);
+      return `Sign ${idx + 1}${s.type ? ` (${s.type})` : ''}: ${parts.join(' | ')}`;
+    })
+  );
+
+  return [...lines, ...signLines].join('\n');
+  return ApiService.getReportQrUrl(r);
 }
 
 function makeQrSvg(payload: string, size = 180): string {
@@ -92,7 +97,19 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
 }) => {
   const [downloading, setDownloading] = useState(false);
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
+  const [activeReport, setActiveReport] = useState<SignReport | null>(report);
   const autoDownloadedRef = useRef(false);
+
+  useEffect(() => {
+    setActiveReport(report);
+    if (visible && report && !report.qrToken && report.ref) {
+      ApiService.getReportByRef(report.ref).then(fetched => {
+        if (fetched?.qrToken) {
+          setActiveReport(prev => (prev && prev.ref === report.ref ? { ...prev, qrToken: fetched.qrToken } : prev));
+        }
+      });
+    }
+  }, [visible, report]);
 
   const isOfficerReport = Boolean(officerData);
 
@@ -142,6 +159,18 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
         jobName = `i-Sign-${report.signCode || report.code || report.ref}`;
         const qrSvg = makeQrSvg(buildQrPayload(report), 170);
         const signBlocks = (report.signs || [])
+      } else if (activeReport || report) {
+        let targetReport = activeReport || report!;
+        if (!targetReport.qrToken && targetReport.ref) {
+          const fetched = await ApiService.getReportByRef(targetReport.ref);
+          if (fetched?.qrToken) {
+            targetReport = { ...targetReport, qrToken: fetched.qrToken };
+            setActiveReport(targetReport);
+          }
+        }
+        jobName = `i-Sign-${targetReport.signCode || targetReport.code || targetReport.ref}`;
+        const qrSvg = makeQrSvg(buildQrPayload(targetReport), 170);
+        const signBlocks = (targetReport.signs || [])
           .map(
             (s, idx) => `<div style="margin-top:12px;">
               <div style="font-weight:700;font-size:14px;">Sign ${idx + 1}: ${escHtml(s.type)}</div>
@@ -158,8 +187,10 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
           <div style="background:#D97757;color:#fff;padding:16px 20px;font-size:22px;font-weight:bold;">i-Sign - sign report</div>
           <div style="text-align:center;margin:20px 0;">
             <div style="font-size:28px;font-weight:700;">${escHtml(report.signCode || report.code)}</div>
+            <div style="font-size:28px;font-weight:700;">${escHtml(targetReport.signCode || targetReport.code)}</div>
             <div style="margin:12px auto;">${qrSvg}</div>
             <div style="font-size:14px;color:#555;">Ref: ${escHtml(report.ref)}</div>
+            <div style="font-size:14px;color:#555;">Ref: ${escHtml(targetReport.ref)}</div>
           </div>
           <div style="font-size:13px;line-height:1.6;border-top:1px solid #ddd;padding-top:12px;">
             <div><b>Date:</b> ${escHtml((report.created || report.submitted || '').slice(0, 10))}</div>
@@ -169,6 +200,13 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
             <div><b>Between:</b> ${escHtml(report.from || '-')} and ${escHtml(report.to || '-')}</div>
             <div><b>Side of street:</b> ${escHtml(report.side)}</div>
             ${report.notes ? `<div><b>Notes:</b> ${escHtml(report.notes)}</div>` : ''}
+            <div><b>Date:</b> ${escHtml((targetReport.created || targetReport.submitted || '').slice(0, 10))}</div>
+            <div><b>Client:</b> ${escHtml(targetReport.client)}</div>
+            <div><b>Location:</b> ${escHtml(targetReport.street)}, ${escHtml(targetReport.suburb)} ${targetReport.address ? `(${escHtml(targetReport.address)})` : ''}</div>
+            ${targetReport.gps ? `<div><b>GPS:</b> ${escHtml(targetReport.gps)}</div>` : ''}
+            <div><b>Between:</b> ${escHtml(targetReport.from || '-')} and ${escHtml(targetReport.to || '-')}</div>
+            <div><b>Side of street:</b> ${escHtml(targetReport.side)}</div>
+            ${targetReport.notes ? `<div><b>Notes:</b> ${escHtml(targetReport.notes)}</div>` : ''}
           </div>
           ${signBlocks}
         </body></html>`;
@@ -331,6 +369,7 @@ export const PdfViewerModal: React.FC<PdfViewerModalProps> = ({
                 <View style={styles.singleQrBox}>
                   <QRCodeView
                     value={buildQrPayload(report)}
+                    value={buildQrPayload(activeReport || report)}
                     size={160}
                   />
                 </View>

@@ -74,28 +74,30 @@ export const ARROW_OPTIONS = [
 ];
 
 export const DAYS = [
-  'All days',
-  'Mon–Fri',
-  'Mon–Sat',
-  'Sat–Sun',
-  'All other times',
-  'Select days',
-  'School days only',
-  'When flags displayed',
-  'Custom',
+  { value: '', label: '(blank)' },
+  { value: 'All days', label: 'All days' },
+  { value: 'Mon–Fri', label: 'Mon–Fri' },
+  { value: 'Mon–Sat', label: 'Mon–Sat' },
+  { value: 'Sat–Sun', label: 'Sat–Sun' },
+  { value: 'All other times', label: 'All other times' },
+  { value: 'Select days', label: 'Select days' },
+  { value: 'School days only', label: 'School days only' },
+  { value: 'When flags displayed', label: 'When flags displayed' },
+  { value: 'Custom', label: 'Custom' },
 ];
 
 export const TIMES = [
-  'All times',
-  '7am–6pm',
-  '8am–6pm',
-  '8am–5:30pm',
-  '9am–5:30pm',
-  '9am–5pm',
-  '7am–7pm',
-  '6pm–10pm',
-  'Custom',
-  'Custom text',
+  { value: '', label: '(blank)' },
+  { value: 'All times', label: 'All times' },
+  { value: '7am–6pm', label: '7am–6pm' },
+  { value: '8am–6pm', label: '8am–6pm' },
+  { value: '8am–5:30pm', label: '8am–5:30pm' },
+  { value: '9am–5:30pm', label: '9am–5:30pm' },
+  { value: '9am–5pm', label: '9am–5pm' },
+  { value: '7am–7pm', label: '7am–7pm' },
+  { value: '6pm–10pm', label: '6pm–10pm' },
+  { value: 'Custom', label: 'Custom' },
+  { value: 'Custom text', label: 'Custom text' },
 ];
 
 export const SIDES = [

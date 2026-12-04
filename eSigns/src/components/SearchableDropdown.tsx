@@ -5,6 +5,7 @@ import {
   TextInput,
   TouchableOpacity,
   FlatList,
+  ScrollView,
   StyleSheet,
 } from 'react-native';
 import { CloseIcon } from './Icons';
@@ -180,6 +181,7 @@ export const SearchableDropdown: React.FC<SearchableDropdownProps> = ({
           <FlatList
             data={filtered}
             keyExtractor={(item, idx) => `${item}-${idx}`}
+          <ScrollView
             nestedScrollEnabled
             scrollEnabled
             keyboardShouldPersistTaps="always"
@@ -188,6 +190,8 @@ export const SearchableDropdown: React.FC<SearchableDropdownProps> = ({
             maxToRenderPerBatch={30}
             style={styles.scroll}
             ListEmptyComponent={
+          >
+            {filtered.length === 0 ? (
               <View style={styles.emptyBox}>
                 <Text style={[styles.emptyText, { color: theme.mute }]}>{emptyMessage}</Text>
               </View>
@@ -217,6 +221,43 @@ export const SearchableDropdown: React.FC<SearchableDropdownProps> = ({
               );
             }}
           />
+            ) : (
+              <>
+                {filtered.slice(0, 100).map((item, idx) => {
+                  const isSel = item === value;
+                  return (
+                    <TouchableOpacity
+                      key={`${item}-${idx}`}
+                      style={[
+                        styles.item,
+                        { borderBottomColor: theme.line },
+                        isSel && { backgroundColor: theme.bg },
+                      ]}
+                      onPress={() => handlePick(item)}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.itemText,
+                          { color: isSel ? theme.clayDark : theme.ink },
+                          isSel && styles.itemTextSel,
+                        ]}
+                      >
+                        {item}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                {filtered.length > 100 && (
+                  <View style={styles.emptyBox}>
+                    <Text style={[styles.emptyText, { color: theme.mute }]}>
+                      Type to narrow {filtered.length - 100} more…
+                    </Text>
+                  </View>
+                )}
+              </>
+            )}
+          </ScrollView>
         </View>
       )}
     </View>

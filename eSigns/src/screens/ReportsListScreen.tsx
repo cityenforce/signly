@@ -11,6 +11,7 @@ import {
   Linking,
 } from 'react-native';
 import { CustomPickerModal } from '../components/CustomPickerModal';
+import { CalendarModal } from '../components/CalendarModal';
 import {
   ArrowLeftIcon,
   PlusIcon,
@@ -19,6 +20,7 @@ import {
   LocationIcon,
   EditIcon,
   PdfIcon,
+  ChevronDownIcon,
 } from '../components/Icons';
 import { ThemeColors } from '../constants/theme';
 import { ALLR } from '../constants/data';
@@ -53,6 +55,7 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
   const [toDate, setToDate] = useState('');
   const [suburb, setSuburb] = useState('');
   const [condition, setCondition] = useState('');
+  const [calendarTarget, setCalendarTarget] = useState<'from' | 'to' | null>(null);
 
   // Picker config
   const [pickerConfig, setPickerConfig] = useState<{
@@ -155,7 +158,7 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
           <ArrowLeftIcon size={20} color={theme.ink} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: theme.ink }]} numberOfLines={1}>
-          Submitted reports
+          Submitted Reports
         </Text>
         <TouchableOpacity
           style={[styles.ico, { backgroundColor: theme.card, borderColor: theme.line }]}
@@ -185,38 +188,34 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
         <View style={styles.two}>
           <View style={styles.col}>
             <Text style={[styles.label, { color: theme.mute }]}>From date</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.bg,
-                  color: theme.ink,
-                  borderColor: theme.line,
-                },
-              ]}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={theme.mute}
-              value={fromDate}
-              onChangeText={setFromDate}
-            />
+            <TouchableOpacity
+              style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
+              onPress={() => setCalendarTarget('from')}
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.pickerValue, { color: fromDate ? theme.ink : theme.mute }]}
+              >
+                {fromDate || 'Select date'}
+              </Text>
+              <ChevronDownIcon size={16} color={theme.mute} />
+            </TouchableOpacity>
           </View>
 
           <View style={styles.col}>
             <Text style={[styles.label, { color: theme.mute }]}>To date</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.bg,
-                  color: theme.ink,
-                  borderColor: theme.line,
-                },
-              ]}
-              placeholder="YYYY-MM-DD"
-              placeholderTextColor={theme.mute}
-              value={toDate}
-              onChangeText={setToDate}
-            />
+            <TouchableOpacity
+              style={[styles.pickerBtn, { backgroundColor: theme.bg, borderColor: theme.line }]}
+              onPress={() => setCalendarTarget('to')}
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.pickerValue, { color: toDate ? theme.ink : theme.mute }]}
+              >
+                {toDate || 'Select date'}
+              </Text>
+              <ChevronDownIcon size={16} color={theme.mute} />
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -232,7 +231,7 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
           >
             {suburb || 'All suburbs'}
           </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+          <ChevronDownIcon size={16} color={theme.mute} />
         </TouchableOpacity>
 
         {/* Condition dropdown */}
@@ -247,7 +246,7 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
           >
             {condition || 'All conditions'}
           </Text>
-          <Text style={[styles.arrowDown, { color: theme.mute }]}>▼</Text>
+          <ChevronDownIcon size={16} color={theme.mute} />
         </TouchableOpacity>
 
         <View style={[styles.rowBetween, styles.marginTop12]}>
@@ -369,6 +368,19 @@ export const ReportsListScreen: React.FC<ReportsListScreenProps> = ({
         onSelect={pickerConfig.onSelect}
         onClose={() => setPickerConfig(prev => ({ ...prev, visible: false }))}
       />
+
+      {/* Calendar Modal */}
+      <CalendarModal
+        visible={calendarTarget !== null}
+        title={calendarTarget === 'from' ? 'From date' : 'To date'}
+        value={calendarTarget === 'from' ? fromDate : toDate}
+        theme={theme}
+        onSelect={val => {
+          if (calendarTarget === 'from') setFromDate(val);
+          else if (calendarTarget === 'to') setToDate(val);
+        }}
+        onClose={() => setCalendarTarget(null)}
+      />
     </ScrollView>
   );
 };
@@ -388,21 +400,21 @@ const styles = StyleSheet.create({
   top: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 6,
     paddingVertical: 12,
     borderBottomWidth: 1,
     marginBottom: 10,
   },
   title: {
     fontFamily: 'Georgia',
-    fontSize: 20,
+    fontSize: 17,
     fontWeight: 'bold',
     flex: 1,
   },
   ico: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

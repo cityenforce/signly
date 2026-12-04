@@ -39,17 +39,17 @@
     "signCode": "SGN-M4R9-1094",
     "side": "South",
     "client": "City of Greater Geelong",
-    "ref": "ESG-20261121-W8K2M",
+    "ref": "261121W8K2",
     "submitted": "2026-11-21T17:33:03.9187936+05:00",
     "signs": [
       {
-        "type": "Parking sign",
+        "type": "Parking Restrictions",
         "conds": [
           {
             "rule": "2P Meter",
-            "arrow": "Both ?",
-            "day": "Mon-Sat",
-            "time": "8am - 5pm"
+            "arrow": "↔",
+            "day": "Mon–Sat",
+            "time": "8am–5pm"
           }
         ]
       }
@@ -60,7 +60,7 @@
     "updated": null
   },
   {
-    "ref": "ESG-20261120-K7X9A",
+    "ref": "261120K7X9",
     "signCode": "SGN-K3M8-9842",
     "submitted": "2026-11-20T10:30:00.000Z",
     "updated": null,
@@ -74,13 +74,13 @@
     "notes": "Pole in good condition. Clear visibility from 50m.",
     "signs": [
       {
-        "type": "Parking sign",
+        "type": "Parking Restrictions",
         "conds": [
           {
             "rule": "1P Meter",
-            "arrow": "Both ↔",
+            "arrow": "↔",
             "day": "Mon–Fri",
-            "time": "9am – 5pm",
+            "time": "9am–5pm",
             "dsel": "Mon–Fri",
             "chips": [
               "Mon",

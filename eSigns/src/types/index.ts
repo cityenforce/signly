@@ -41,6 +41,8 @@ export interface SignReport {
     no?: string;
   };
   areaCode?: string | null;
+  qrToken?: string;
+  qrTokenRevoked?: boolean;
 }
 
 export interface UserSession {

@@ -11,6 +11,7 @@ const clientsRoutes = require('./routes/clientsRoutes');
 const usersRoutes = require('./routes/usersRoutes');
 const suburbsRoutes = require('./routes/suburbsRoutes');
 const uploadRoutes = require('./routes/uploadRoutes');
+const { publicReportApiRouter, publicReportPageRouter } = require('./routes/publicReportRoutes');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 const app = express();
@@ -64,6 +65,8 @@ app.use('/api/clients', clientsRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/suburbs', suburbsRoutes);
 app.use('/api/upload', uploadRoutes);
+app.use('/api/public/reports', publicReportApiRouter);
+app.use('/r', publicReportPageRouter);
 
 // 404 Route Not Found
 app.use((req, res) => {

@@ -20,8 +20,9 @@ import {
 } from 'react-native';
 import Svg, { Line, Polygon, Polyline, Circle, Text as SvgText } from 'react-native-svg';
 import { Logo } from '../components/Logo';
-import { LogoutIcon, ThemeIcon, LocationIcon } from '../components/Icons';
+import { LogoutIcon, ThemeIcon, LocationIcon, ChevronDownIcon } from '../components/Icons';
 import { CustomPickerModal } from '../components/CustomPickerModal';
+import { CalendarModal } from '../components/CalendarModal';
 import { ThemeColors } from '../constants/theme';
 import { SUBURB_STREETS, STYPES, RULES, ROAD } from '../constants/data';
 import { ApiService } from '../services/api';
@@ -84,6 +85,7 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
   // Filters
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [calendarTarget, setCalendarTarget] = useState<'from' | 'to' | null>(null);
   const [fClient, setFClient] = useState('');
   const [fOfficer, setFOfficer] = useState('');
   const [fOfficerNo, setFOfficerNo] = useState('');
@@ -456,23 +458,27 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
       <View style={styles.two}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.label, { color: theme.mute }]}>From date</Text>
-          <TextInput
-            style={[styles.input, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
-            value={fromDate}
-            onChangeText={setFromDate}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={theme.mute}
-          />
+          <TouchableOpacity
+            style={[styles.selectBox, { backgroundColor: theme.in, borderColor: theme.line }]}
+            onPress={() => setCalendarTarget('from')}
+          >
+            <Text style={{ color: fromDate ? theme.ink : theme.mute }} numberOfLines={1}>
+              {fromDate || 'Select date'}
+            </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
+          </TouchableOpacity>
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.label, { color: theme.mute }]}>To date</Text>
-          <TextInput
-            style={[styles.input, { backgroundColor: theme.in, color: theme.ink, borderColor: theme.line }]}
-            value={toDate}
-            onChangeText={setToDate}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={theme.mute}
-          />
+          <TouchableOpacity
+            style={[styles.selectBox, { backgroundColor: theme.in, borderColor: theme.line }]}
+            onPress={() => setCalendarTarget('to')}
+          >
+            <Text style={{ color: toDate ? theme.ink : theme.mute }} numberOfLines={1}>
+              {toDate || 'Select date'}
+            </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -485,7 +491,8 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
           )
         }
       >
-        <Text style={{ color: theme.ink }}>{fClient || 'All clients'}</Text>
+        <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>{fClient || 'All clients'}</Text>
+        <ChevronDownIcon size={16} color={theme.mute} />
       </TouchableOpacity>
 
       <View style={styles.two}>
@@ -499,9 +506,10 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
               )
             }
           >
-            <Text style={{ color: theme.ink }} numberOfLines={1}>
+            <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>
               {fSuburb || 'All suburbs'}
             </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
           </TouchableOpacity>
         </View>
         <View style={{ flex: 1 }}>
@@ -514,9 +522,10 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
               )
             }
           >
-            <Text style={{ color: theme.ink }} numberOfLines={1}>
+            <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>
               {fRule || 'All restrictions'}
             </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
           </TouchableOpacity>
         </View>
       </View>
@@ -535,9 +544,10 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
               )
             }
           >
-            <Text style={{ color: theme.ink }} numberOfLines={1}>
+            <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>
               {fOfficer || 'All officers'}
             </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
           </TouchableOpacity>
         </View>
         <View style={{ flex: 1 }}>
@@ -563,9 +573,10 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
               )
             }
           >
-            <Text style={{ color: theme.ink }} numberOfLines={1}>
+            <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>
               {fType || 'All types'}
             </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
           </TouchableOpacity>
         </View>
         <View style={{ flex: 1 }}>
@@ -581,9 +592,10 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
               )
             }
           >
-            <Text style={{ color: theme.ink }} numberOfLines={1}>
+            <Text style={{ color: theme.ink, flex: 1 }} numberOfLines={1}>
               {fArea || 'All areas'}
             </Text>
+            <ChevronDownIcon size={16} color={theme.mute} />
           </TouchableOpacity>
         </View>
       </View>
@@ -1252,6 +1264,18 @@ export const PeopleLeadersScreen: React.FC<PeopleLeadersScreenProps> = ({
         onSelect={picker.onSelect}
         onClose={() => setPicker((p) => ({ ...p, visible: false }))}
       />
+
+      <CalendarModal
+        visible={calendarTarget !== null}
+        title={calendarTarget === 'from' ? 'From date' : 'To date'}
+        value={calendarTarget === 'from' ? fromDate : toDate}
+        theme={theme}
+        onSelect={(val) => {
+          if (calendarTarget === 'from') setFromDate(val);
+          else if (calendarTarget === 'to') setToDate(val);
+        }}
+        onClose={() => setCalendarTarget(null)}
+      />
     </View>
   );
 };
@@ -1338,7 +1362,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 12,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
   },
   btn: {
     minHeight: 48,

@@ -12,10 +12,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloseIcon } from './Icons';
 import { ThemeColors } from '../constants/theme';
 
+export type PickerOption = string | { label: string; value: string };
+
+const getOptLabel = (opt: PickerOption) => (typeof opt === 'string' ? opt : opt.label);
+const getOptValue = (opt: PickerOption) => (typeof opt === 'string' ? opt : opt.value);
+
 interface CustomPickerModalProps {
   visible: boolean;
   title: string;
-  options: string[];
+  options: PickerOption[];
   selectedValue: string;
   theme: ThemeColors;
   searchable?: boolean;
@@ -45,7 +50,7 @@ export const CustomPickerModal: React.FC<CustomPickerModalProps> = ({
   }, [visible]);
 
   const filteredOptions = options.filter(opt =>
-    opt.toLowerCase().includes(filterText.trim().toLowerCase())
+    getOptLabel(opt).toLowerCase().includes(filterText.trim().toLowerCase())
   );
 
   const handleClose = () => {
@@ -96,7 +101,7 @@ export const CustomPickerModal: React.FC<CustomPickerModalProps> = ({
 
           <FlatList
             data={filteredOptions}
-            keyExtractor={(item, idx) => `${item}-${idx}`}
+            keyExtractor={(item, idx) => `${getOptValue(item)}-${idx}`}
             keyboardShouldPersistTaps="handled"
             style={styles.list}
             contentContainerStyle={{
@@ -104,7 +109,9 @@ export const CustomPickerModal: React.FC<CustomPickerModalProps> = ({
               flexGrow: filteredOptions.length === 0 ? 1 : 0,
             }}
             renderItem={({ item }) => {
-              const isSelected = item === selectedValue;
+              const optVal = getOptValue(item);
+              const optLabel = getOptLabel(item);
+              const isSelected = optVal === selectedValue;
               return (
                 <TouchableOpacity
                   style={[
@@ -113,7 +120,7 @@ export const CustomPickerModal: React.FC<CustomPickerModalProps> = ({
                     isSelected ? { backgroundColor: theme.bg } : styles.transparentBg,
                   ]}
                   onPress={() => {
-                    onSelect(item);
+                    onSelect(optVal);
                     setFilterText('');
                     onClose();
                   }}
@@ -126,7 +133,7 @@ export const CustomPickerModal: React.FC<CustomPickerModalProps> = ({
                         : [styles.unselectedOptionText, { color: theme.ink }],
                     ]}
                   >
-                    {item}
+                    {optLabel}
                   </Text>
                   {isSelected && <Text style={[styles.checkMark, { color: theme.clay }]}>✓</Text>}
                 </TouchableOpacity>

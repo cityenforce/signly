@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +9,8 @@ import {
   Image,
 } from 'react-native';
 import { QRCodeView } from '../components/QRCodeView';
+import { buildQrPayload } from './PdfViewerModal';
+import { ApiService } from '../services/api';
 import { ArrowLeftIcon, LogoutIcon, ThemeIcon } from '../components/Icons';
 import { ThemeColors } from '../constants/theme';
 import { SignReport } from '../types';
@@ -35,31 +38,21 @@ export const SubmittedScreen: React.FC<SubmittedScreenProps> = ({
   onSignOut,
 }) => {
   const [showJson, setShowJson] = useState(false);
+  const [activeReport, setActiveReport] = useState<SignReport>(report);
 
-  // Matching qp(r) from eSigns (1).html
-  const qrPayload = JSON.stringify({
-    ref: report.ref,
-    code: report.signCode || report.code,
-    date: report.submitted ? report.submitted.slice(0, 10) : '',
-    client: report.client,
-    suburb: report.suburb,
-    street: report.street,
-    from: report.from,
-    to: report.to,
-    side: report.side,
-    address: report.address,
-    gps: report.gps || '',
-    notes: (report.notes || '').trim().slice(0, 150),
-    signs: (report.signs || []).map(s => ({
-      type: s.type,
-      conds: (s.conds || []).map(c => ({
-        rule: getRuleText(c),
-        arrow: c.arrow,
-        day: getDayText(c),
-        time: getTimeText(c),
-      })),
-    })),
-  });
+  const qrPayload = buildQrPayload(report);
+  useEffect(() => {
+    setActiveReport(report);
+    if (!report.qrToken && report.ref) {
+      ApiService.getReportByRef(report.ref).then(fetched => {
+        if (fetched?.qrToken) {
+          setActiveReport(prev => ({ ...prev, qrToken: fetched.qrToken }));
+        }
+      });
+    }
+  }, [report]);
+
+  const qrPayload = ApiService.getReportQrUrl(activeReport);
 
   const backendRecordDisplay = {
     [report.ref]: {
@@ -145,6 +138,7 @@ export const SubmittedScreen: React.FC<SubmittedScreenProps> = ({
           style={[styles.btn, { backgroundColor: theme.clay }]}
           activeOpacity={0.85}
           onPress={() => onOpenPdf(report)}
+          onPress={() => onOpenPdf(activeReport)}
         >
           <Text style={[styles.btnText, { color: theme.on }]}>Download QR code PDF</Text>
         </TouchableOpacity>
